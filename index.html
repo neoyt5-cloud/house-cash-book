@@ -101,8 +101,6 @@
         <div><div class="lbl">This week</div><b class="out" id="p-week"></b></div>
         <div><div class="lbl">This month</div><b class="out" id="p-month"></b></div>
       </div>
-      <div class="sec-head"><h2>Who paid</h2><span class="muted">this month</span></div>
-      <div class="card" style="padding:6px 16px" id="by-person"></div>
       <div class="sec-head"><h2>Transactions</h2><button class="link" data-goto="records">See all ›</button></div>
       <div class="card" style="padding:4px 16px" id="recent"></div>
     </div>
@@ -153,6 +151,9 @@
       <div class="sec-head"><h2>Quick buttons</h2><button class="link" data-add="presets">+ Add</button></div>
       <div class="card" style="padding:4px 16px" id="s-presets"></div>
       <div class="muted" style="font-size:11px;margin:-6px 4px 14px">Tip: on the Add screen, hold a quick button to edit it.</div>
+      <div class="sec-head"><h2>Recurring</h2><button class="link" id="s-rec-add">+ Add</button></div>
+      <div class="card" style="padding:4px 16px" id="s-rec"></div>
+      <div class="muted" style="font-size:11px;margin:-6px 4px 14px">Added automatically each month on their day (around 6am), even if nobody opens the app.</div>
       <div class="sec-head"><h2>Expense types</h2><button class="link" data-add="cats">+ Add</button></div>
       <div class="card" style="padding:4px 16px" id="s-cats"></div>
       <div class="sec-head"><h2>Payment methods</h2><button class="link" data-add="pays">+ Add</button></div>
@@ -197,6 +198,31 @@
       <span style="flex:1"></span>
       <button class="btn ghost small" id="pm-cancel">Cancel</button>
       <button class="btn small" id="pm-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Recurring item editor -->
+<div class="modal hidden" id="rmodal">
+  <div class="modal-card">
+    <h2 id="rm-title">Edit recurring item</h2>
+    <div class="seg" id="rm-seg">
+      <button class="on exp" data-type="expense">Spending</button>
+      <button data-type="cash_in">Cash In</button>
+    </div>
+    <div class="field"><label>Item</label><input id="rm-item" placeholder="e.g. Alphard Car Loan"></div>
+    <div class="row">
+      <div class="field" style="flex:1"><label>Amount (RM)</label><input id="rm-amount" inputmode="decimal" placeholder="0.00"></div>
+      <div class="field" style="width:110px"><label>Day of month</label><input id="rm-day" inputmode="numeric" placeholder="1–31"></div>
+    </div>
+    <div class="field"><label>Payment method</label><select id="rm-pay"></select></div>
+    <div class="field" id="rm-cat-field"><label>Expense type</label><select id="rm-cat"></select></div>
+    <div class="set-row" style="border-top:0"><span>⏸️ Paused</span><button class="switch" id="rm-paused" aria-label="Paused"></button></div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn danger small" id="rm-delete">Delete</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost small" id="rm-cancel">Cancel</button>
+      <button class="btn small" id="rm-save">Save</button>
     </div>
   </div>
 </div>

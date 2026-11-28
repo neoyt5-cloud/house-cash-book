@@ -232,7 +232,8 @@ function txRow(r) {
   const c = r.type === 'expense' ? catColor(r.category) : (r.type === 'cash_in' ? '#16a34a' : '#ff7b1c');
   const icon = r.type === 'expense' ? catIcon(r.category) : ICONS[r.type];
   const kind = r.type === 'opening' ? 'Open Balance' : r.type === 'cash_in' ? 'Cash In' : esc(r.category);
-  const sub = kind + ' · ' + (r.payment_method ? esc(r.payment_method) : '<span class="out">no payment</span>');
+  const sub = kind + ' · ' + (r.payment_method ? esc(r.payment_method) : '<span class="out">no payment</span>') +
+    (r.recurring_id ? ' · 🔁' : '');
   return `<div class="tx" data-id="${esc(r.id)}"><div class="ic" style="background:${SOFT(c)}">${icon}</div>
     <div class="mid"><div class="t">${esc(r.item)}</div><div class="s">${sub}</div></div>
     <div class="r"><div class="amt ${r.type === 'expense' ? 'out' : 'in'}">${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}</div>
@@ -260,7 +261,7 @@ function prevMonth(m) {
   return mo === 1 ? `${y - 1}-12` : `${y}-${pad(mo - 1)}`;
 }
 
-// Today / this week (Monday to today) / this month, and who paid how much this month.
+// Today / this week (Monday to today) / this month.
 async function renderHomeTotals(cur) {
   const t = today();
   const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
@@ -274,18 +275,6 @@ async function renderHomeTotals(cur) {
   $('p-today').textContent = rm(spent(pool.filter(r => r.date === t)));
   $('p-week').textContent = rm(spent(pool.filter(r => r.date >= monday && r.date <= t)));
   $('p-month').textContent = rm(cur.spending);
-
-  const byPerson = {};
-  cur.records.filter(r => r.type === 'expense').forEach(r => {
-    const who = r.paid_by || 'Not set';
-    byPerson[who] = (byPerson[who] || 0) + Number(r.amount);
-  });
-  const people = Object.entries(byPerson).sort((a, b) => b[1] - a[1]);
-  $('by-person').innerHTML = people.map(([who, v]) => {
-    const pct = cur.spending ? v / cur.spending * 100 : 0;
-    return `<div class="person"><div class="top"><span>👤 ${esc(who)}</span><span><b>${rm(v)}</b> <span class="muted">${pct.toFixed(0)}%</span></span></div>
-      <div class="bar"><div style="width:${pct}%"></div></div></div>`;
-  }).join('') || '<div class="empty" style="margin:10px 0">No spending this month yet.</div>';
 }
 
 async function refreshHome() {
@@ -596,6 +585,14 @@ function renderSettings() {
       return settingsRow(kind, i, L.icon(n), kind === 'cats' ? catColor(n) : '#ff7b1c', esc(n), hid ? 'hidden' : '', hid);
     }).join('');
   });
+  $('s-rec').innerHTML = (config.recurring || []).map((r, i) => {
+    const c = r.type === 'cash_in' ? '#16a34a' : catColor(r.category);
+    const icon = r.type === 'cash_in' ? ICONS.cash_in : catIcon(r.category);
+    return `<div class="set-row"${isHidden(r.paused) ? ' style="opacity:.5"' : ''}><span class="row" style="min-width:0">
+        <span class="ic sm" style="background:${SOFT(c)}">${icon}</span>
+        <span style="min-width:0">${esc(r.item)} · ${rm(r.amount)}<br><small class="muted">${ordinal(r.day_of_month)} monthly · ${esc(r.payment_method || 'no payment')}${isHidden(r.paused) ? ' · paused' : ''}</small></span></span>
+      <button class="link-btn" data-rec-edit="${i}">Edit</button></div>`;
+  }).join('') || '<div class="empty">No recurring items yet.</div>';
   $('s-presets').innerHTML = (config.presets || []).map((q, i) =>
     settingsRow('presets', i, presetIcon(q), catColor(q.category), `${esc(q.label)} · ${rm(q.amount)}`,
       `${esc(q.type === 'cash_in' ? 'Cash In' : q.category)} · ${esc(q.payment_method || 'no payment')}`, false)
@@ -716,6 +713,61 @@ $('pm-delete').onclick = async () => {
   if (!confirm(`Delete the "${q.label}" quick button?`)) return;
   const list = config.presets.filter((_, k) => k !== editingPreset);
   if (await saveSettings('savePresets', { presets: list }, $('pm-delete'))) { closePreset(); toast('Deleted quick button ' + q.label); }
+};
+
+// ----- recurring item editor -----
+const ordinal = n => { n = Number(n); const s = (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'); return n + s; };
+let editingRec = null;   // index, or null for a new one
+let recType = 'expense';
+function setRecType(t) {
+  recType = t;
+  [...$('rm-seg').children].forEach(b => { b.className = b.dataset.type === t ? 'on ' + (t === 'expense' ? 'exp' : 'cin') : ''; });
+  $('rm-cat-field').classList.toggle('hidden', t !== 'expense');
+}
+$('rm-seg').onclick = e => { const b = e.target.closest('button'); if (b) setRecType(b.dataset.type); };
+function openRec(i) {
+  editingRec = i;
+  const r = i === null ? { type: 'expense', item: '', amount: '', day_of_month: '', payment_method: '', category: '', paused: false }
+                       : config.recurring[i];
+  $('rm-title').textContent = i === null ? 'New recurring item' : 'Edit recurring item';
+  setRecType(r.type === 'cash_in' ? 'cash_in' : 'expense');
+  $('rm-item').value = r.item || '';
+  $('rm-amount').value = r.amount ? Number(r.amount).toFixed(2) : '';
+  $('rm-day').value = r.day_of_month || '';
+  fillSelect($('rm-pay'), payNames(), r.payment_method || '', true);
+  fillSelect($('rm-cat'), catNames(), r.category || '', true);
+  $('rm-paused').classList.toggle('on', isHidden(r.paused));
+  $('rm-delete').classList.toggle('hidden', i === null);
+  $('rmodal').classList.remove('hidden');
+}
+const closeRec = () => { $('rmodal').classList.add('hidden'); editingRec = null; };
+$('s-rec-add').onclick = () => openRec(null);
+$('s-rec').onclick = e => { const b = e.target.closest('[data-rec-edit]'); if (b) openRec(+b.dataset.recEdit); };
+$('rm-cancel').onclick = closeRec;
+$('rmodal').onclick = e => { if (e.target === $('rmodal')) closeRec(); };
+$('rm-paused').onclick = () => $('rm-paused').classList.toggle('on');
+$('rm-save').onclick = async () => {
+  const item = $('rm-item').value.trim();
+  const amount = Math.round(parseFloat($('rm-amount').value.replace(/,/g, '')) * 100) / 100;
+  const day = parseInt($('rm-day').value, 10);
+  if (!item) { alert('Please type the item.'); return; }
+  if (!(amount > 0)) { alert('Please type the amount.'); return; }
+  if (!(day >= 1 && day <= 31)) { alert('Please type a day of the month from 1 to 31.'); return; }
+  if (recType === 'expense' && !$('rm-cat').value) { alert('Please choose the expense type.'); return; }
+  const list = (config.recurring || []).slice();
+  const old = editingRec === null ? { paid_by: local.get('me', '') } : list[editingRec];
+  const r = Object.assign({}, old, { type: recType, item, amount, day_of_month: day,
+    payment_method: $('rm-pay').value, category: recType === 'expense' ? $('rm-cat').value : '',
+    paused: $('rm-paused').classList.contains('on') });
+  if (editingRec === null) list.push(r); else list[editingRec] = r;
+  if (await saveSettings('saveRecurring', { rules: list }, $('rm-save'))) { closeRec(); toast('Saved ' + item); }
+};
+$('rm-delete').onclick = async () => {
+  if (editingRec === null) return;
+  const r = config.recurring[editingRec];
+  if (!confirm(`Delete the recurring item "${r.item}"? Records it already added stay.`)) return;
+  const list = config.recurring.filter((_, k) => k !== editingRec);
+  if (await saveSettings('saveRecurring', { rules: list }, $('rm-delete'))) { closeRec(); toast('Deleted ' + r.item); }
 };
 
 // ---------- Navigation ----------
