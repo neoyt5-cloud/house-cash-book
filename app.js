@@ -67,11 +67,19 @@ function withBalance(list) {
   return list.records.map(r => { run += sign(r); return Object.assign({}, r, { bal: run }); });
 }
 
+const isHidden = v => v === true || String(v).toUpperCase() === 'TRUE';
 const names = list => (list || []).map(x => String(x.name));
-const catNames = () => names(config && config.categories);
-const payNames = () => names(config && config.paymentMethods);
-const memberNames = () => names(config && config.members);
-const catColor = c => PALETTE[Math.max(0, catNames().indexOf(c)) % PALETTE.length];
+// Dropdowns show only items that are not hidden.
+const visibleNames = list => names((list || []).filter(x => !isHidden(x.hidden)));
+const catNames = () => visibleNames(config && config.categories);
+const payNames = () => visibleNames(config && config.paymentMethods);
+const memberNames = () => visibleNames(config && config.members);
+const catColor = c => PALETTE[Math.max(0, names(config && config.categories).indexOf(c)) % PALETTE.length];
+// An expense type's own icon (set in Settings), else the standard one, else 📦.
+const catIcon = c => {
+  const x = config && (config.categories || []).find(k => String(k.name) === c);
+  return (x && x.icon) || ICONS[c] || '📦';
+};
 
 function fillSelect(sel, list, val, blank) {
   sel.innerHTML = (blank ? '<option value="">Choose…</option>' : '') +
@@ -163,17 +171,27 @@ $('c-save').onclick = async () => {
   }
 };
 
-// Quick buttons: tap fills the form (it does not save).
+// Quick buttons: tap fills the form (it does not save). Hold ~0.5 s to edit. The dashed ＋ adds one.
+const presetIcon = q => q.type === 'cash_in' ? ICONS.cash_in : catIcon(q.category);
 function renderPresets() {
   const list = (config && config.presets) || [];
   $('presets').innerHTML = list.map((q, i) => {
     const c = catColor(q.category);
-    return `<button class="preset" data-i="${i}"><div class="ic" style="background:${SOFT(c)}">${ICONS[q.category] || '📦'}</div>` +
+    return `<button class="preset" data-i="${i}"><div class="ic" style="background:${SOFT(c)}">${presetIcon(q)}</div>` +
       `<b>${esc(q.label)}</b><span>${rm(q.amount)}</span></button>`;
-  }).join('');
+  }).join('') + '<button class="preset add" id="preset-add" aria-label="Add quick button">＋<span>Add</span></button>';
 }
-$('presets').onclick = e => {
+let pressTimer = null, longPressed = false;
+$('presets').addEventListener('pointerdown', e => {
   const b = e.target.closest('.preset[data-i]'); if (!b) return;
+  longPressed = false;
+  pressTimer = setTimeout(() => { longPressed = true; openPreset(+b.dataset.i); }, 500);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('presets').addEventListener(ev, () => clearTimeout(pressTimer)));
+$('presets').addEventListener('contextmenu', e => { if (e.target.closest('.preset')) e.preventDefault(); });
+$('presets').onclick = e => {
+  if (e.target.closest('#preset-add')) { openPreset(null); return; }
+  const b = e.target.closest('.preset[data-i]'); if (!b || longPressed) return;
   const q = config.presets[b.dataset.i];
   addForm.fill({ type: q.type || 'expense', date: $('c-date').value, item: q.item || q.label, amount: q.amount,
     payment_method: q.payment_method, category: q.category });
@@ -190,7 +208,7 @@ function showBalance(n) {
 
 function txRow(r) {
   const c = r.type === 'expense' ? catColor(r.category) : (r.type === 'cash_in' ? '#16a34a' : '#ff7b1c');
-  const icon = r.type === 'expense' ? (ICONS[r.category] || '📦') : ICONS[r.type];
+  const icon = r.type === 'expense' ? catIcon(r.category) : ICONS[r.type];
   const kind = r.type === 'opening' ? 'Open Balance' : r.type === 'cash_in' ? 'Cash In' : esc(r.category);
   const sub = kind + ' · ' + (r.payment_method ? esc(r.payment_method) : '<span class="out">no payment</span>');
   return `<div class="tx" data-id="${esc(r.id)}"><div class="ic" style="background:${SOFT(c)}">${icon}</div>
@@ -202,8 +220,9 @@ function txRow(r) {
 function renderHome(cur) {
   showBalance(cur.closingBalance);
   // An Open Balance record counts as the month's opening money, not as Cash In.
-  const openings = cur.records.filter(r => r.type === 'opening').reduce((s, r) => s + Number(r.amount), 0);
-  const cashIn = cur.cashIn - openings;
+  const openings = cur.openingIn !== undefined ? cur.openingIn
+    : cur.records.filter(r => r.type === 'opening').reduce((s, r) => s + Number(r.amount), 0);
+  const cashIn = cur.openingIn !== undefined ? cur.cashIn : cur.cashIn - openings;
   const diff = cashIn - cur.spending;
   $('hero-sub').textContent = `${diff >= 0 ? '+' : '−'}${rm(Math.abs(diff))} this month`;
   $('open-bal').textContent = rm(cur.openBalance + openings);
@@ -364,6 +383,152 @@ $('forget').onclick = () => {
   showSetup('Passcode forgotten. Type it again to reconnect.');
 };
 
+// The three editable lists in Settings.
+const LISTS = {
+  cats:    { tab: 'Categories',     key: 'categories',     el: 's-cats',    word: 'expense type',   icon: n => catIcon(n) },
+  pays:    { tab: 'PaymentMethods', key: 'paymentMethods', el: 's-pays',    word: 'payment method', icon: () => '💳' },
+  members: { tab: 'Members',        key: 'members',        el: 's-members', word: 'person',         icon: () => '👤' }
+};
+
+function settingsRow(kind, i, icon, color, title, sub, faded) {
+  return `<div class="set-row"${faded ? ' style="opacity:.5"' : ''}><span class="row" style="min-width:0">
+      <span class="ic sm" style="background:${SOFT(color)}">${icon}</span>
+      <span style="min-width:0">${title}${sub ? `<br><small class="muted">${sub}</small>` : ''}</span></span>
+    <span class="row" style="gap:12px;flex-shrink:0"><button class="mini" data-kind="${kind}" data-up="${i}"${i === 0 ? ' disabled' : ''} aria-label="Move up">↑</button>
+      <button class="link-btn" data-kind="${kind}" data-edit="${i}">Edit</button></span></div>`;
+}
+
+function renderSettings() {
+  if (!config) return;
+  Object.keys(LISTS).forEach(kind => {
+    const L = LISTS[kind];
+    $(L.el).innerHTML = (config[L.key] || []).map((x, i) => {
+      const n = String(x.name), hid = isHidden(x.hidden);
+      return settingsRow(kind, i, L.icon(n), kind === 'cats' ? catColor(n) : '#ff7b1c', esc(n), hid ? 'hidden' : '', hid);
+    }).join('');
+  });
+  $('s-presets').innerHTML = (config.presets || []).map((q, i) =>
+    settingsRow('presets', i, presetIcon(q), catColor(q.category), `${esc(q.label)} · ${rm(q.amount)}`,
+      `${esc(q.type === 'cash_in' ? 'Cash In' : q.category)} · ${esc(q.payment_method || 'no payment')}`, false)
+  ).join('') || '<div class="empty">No quick buttons yet.</div>';
+}
+
+// Sends a change to the sheet, then shows the saved lists everywhere.
+async function saveSettings(action, data, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    config = (await api(action, data)).config;
+    local.set('config', config);
+    renderConfig();
+    return true;
+  } catch (e) {
+    alert('Not saved: ' + e.message);
+    return false;
+  } finally { if (btn) btn.disabled = false; }
+}
+
+// The list as it is now. Expense types always send their icon, so it survives a rename.
+const listItems = kind => (config[LISTS[kind].key] || []).map(x => ({
+  name: String(x.name), oldName: String(x.name), group: x.group || '', hidden: isHidden(x.hidden),
+  icon: kind === 'cats' ? catIcon(String(x.name)) : ''
+}));
+
+$('screen-settings').addEventListener('click', async e => {
+  const add = e.target.closest('[data-add]');
+  const up = e.target.closest('[data-up]');
+  const ed = e.target.closest('[data-edit]');
+  if (add) { add.dataset.add === 'presets' ? openPreset(null) : openListItem(add.dataset.add, null); }
+  if (ed) { ed.dataset.kind === 'presets' ? openPreset(+ed.dataset.edit) : openListItem(ed.dataset.kind, +ed.dataset.edit); }
+  if (up) {
+    const i = +up.dataset.up, kind = up.dataset.kind;
+    if (kind === 'presets') {
+      const list = config.presets.slice(); [list[i - 1], list[i]] = [list[i], list[i - 1]];
+      await saveSettings('savePresets', { presets: list }, up);
+    } else {
+      const items = listItems(kind); [items[i - 1], items[i]] = [items[i], items[i - 1]];
+      await saveSettings('saveList', { tab: LISTS[kind].tab, items }, up);
+    }
+  }
+});
+
+// ----- editor for an expense type / payment method / person -----
+let editingList = null;   // { kind, i }  (i = null for a new one)
+function openListItem(kind, i) {
+  editingList = { kind, i };
+  const item = i === null ? { name: '', hidden: false } : listItems(kind)[i];
+  $('lm-title').textContent = (i === null ? 'New ' : 'Edit ') + LISTS[kind].word;
+  $('lm-name').value = item.name;
+  $('lm-icon').value = item.icon || '';
+  $('lm-icon-field').classList.toggle('hidden', kind !== 'cats');
+  $('lm-hidden').classList.toggle('on', item.hidden);
+  $('lmodal').classList.remove('hidden');
+  setTimeout(() => $('lm-name').focus(), 50);
+}
+const closeListItem = () => { $('lmodal').classList.add('hidden'); editingList = null; };
+$('lm-cancel').onclick = closeListItem;
+$('lmodal').onclick = e => { if (e.target === $('lmodal')) closeListItem(); };
+$('lm-hidden').onclick = () => $('lm-hidden').classList.toggle('on');
+$('lm-name').onkeydown = e => { if (e.key === 'Enter') $('lm-save').click(); };
+$('lm-save').onclick = async () => {
+  if (!editingList) return;
+  const { kind, i } = editingList;
+  const name = $('lm-name').value.trim();
+  if (!name) { alert('Please type a name.'); return; }
+  const items = listItems(kind);
+  const hidden = $('lm-hidden').classList.contains('on');
+  const icon = kind === 'cats' ? ($('lm-icon').value.trim() || '📦') : '';
+  let oldName = '';
+  if (i === null) items.push({ name, oldName: '', group: '', hidden, icon });
+  else { oldName = items[i].oldName; Object.assign(items[i], { name, hidden, icon }); }
+  if (await saveSettings('saveList', { tab: LISTS[kind].tab, items }, $('lm-save'))) {
+    // Renaming the person on this phone: remember the new name.
+    if (kind === 'members' && oldName && oldName === local.get('me', '')) { local.set('me', name); renderConfig(); }
+    if (oldName && oldName !== name) afterChange();   // old records now show the new name
+    closeListItem();
+    toast('Saved ' + name);
+  }
+};
+
+// ----- quick button editor -----
+let editingPreset = null;   // index, or null for a new one
+function openPreset(i) {
+  editingPreset = i;
+  const q = i === null ? { label: '', item: '', amount: '', category: '', payment_method: $('c-pay').value || local.get('lastPay', '') }
+                       : config.presets[i];
+  $('pm-title').textContent = i === null ? 'New quick button' : 'Edit quick button';
+  $('pm-label').value = q.label || '';
+  $('pm-item').value = q.item && q.item !== q.label ? q.item : '';
+  $('pm-amount').value = q.amount ? Number(q.amount).toFixed(2) : '';
+  fillSelect($('pm-pay'), payNames(), q.payment_method || '', true);
+  fillSelect($('pm-cat'), catNames(), q.category || '', true);
+  $('pm-delete').classList.toggle('hidden', i === null);
+  $('pmodal').classList.remove('hidden');
+  setTimeout(() => $('pm-label').focus(), 50);
+}
+const closePreset = () => { $('pmodal').classList.add('hidden'); editingPreset = null; };
+$('pm-cancel').onclick = closePreset;
+$('pmodal').onclick = e => { if (e.target === $('pmodal')) closePreset(); };
+$('pm-save').onclick = async () => {
+  const label = $('pm-label').value.trim();
+  const amount = Math.round(parseFloat($('pm-amount').value.replace(/,/g, '')) * 100) / 100;
+  if (!label) { alert('Please type a button name.'); return; }
+  if (!(amount > 0)) { alert('Please type the amount.'); return; }
+  if (!$('pm-cat').value) { alert('Please choose the expense type.'); return; }
+  const list = config.presets.slice();
+  const old = editingPreset === null ? {} : list[editingPreset];
+  const q = Object.assign({}, old, { label, amount, item: $('pm-item').value.trim() || label,
+    category: $('pm-cat').value, payment_method: $('pm-pay').value, type: old.type || 'expense' });
+  if (editingPreset === null) list.push(q); else list[editingPreset] = q;
+  if (await saveSettings('savePresets', { presets: list }, $('pm-save'))) { closePreset(); toast('Saved quick button ' + label); }
+};
+$('pm-delete').onclick = async () => {
+  if (editingPreset === null) return;
+  const q = config.presets[editingPreset];
+  if (!confirm(`Delete the "${q.label}" quick button?`)) return;
+  const list = config.presets.filter((_, k) => k !== editingPreset);
+  if (await saveSettings('savePresets', { presets: list }, $('pm-delete'))) { closePreset(); toast('Deleted quick button ' + q.label); }
+};
+
 // ---------- Navigation ----------
 function go(screen) {
   document.querySelectorAll('nav [data-screen]').forEach(x => x.classList.toggle('on', x.dataset.screen === screen));
@@ -411,6 +576,7 @@ function renderConfig() {
   fillSelect($('c-pay'), payNames(), $('c-pay').value || local.get('lastPay', ''), true);
   fillSelect($('c-cat'), catNames(), $('c-cat').value, true);
   fillSelect($('me'), memberNames(), local.get('me', ''));
+  renderSettings();
 }
 
 async function start() {

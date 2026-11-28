@@ -118,7 +118,16 @@
         <div class="set-row"><span>👤 Who am I on this phone</span><select id="me" style="width:auto;padding:6px 10px"></select></div>
         <div class="set-row"><span>🔑 Passcode</span><button class="link-btn" id="forget">Forget on this phone</button></div>
       </div>
-      <div class="muted" style="margin:0 4px">More settings (expense types, payment methods, quick buttons) are coming soon.</div>
+      <div class="sec-head"><h2>Quick buttons</h2><button class="link" data-add="presets">+ Add</button></div>
+      <div class="card" style="padding:4px 16px" id="s-presets"></div>
+      <div class="muted" style="font-size:11px;margin:-6px 4px 14px">Tip: on the Add screen, hold a quick button to edit it.</div>
+      <div class="sec-head"><h2>Expense types</h2><button class="link" data-add="cats">+ Add</button></div>
+      <div class="card" style="padding:4px 16px" id="s-cats"></div>
+      <div class="sec-head"><h2>Payment methods</h2><button class="link" data-add="pays">+ Add</button></div>
+      <div class="card" style="padding:4px 16px" id="s-pays"></div>
+      <div class="sec-head"><h2>People</h2><button class="link" data-add="members">+ Add</button></div>
+      <div class="card" style="padding:4px 16px" id="s-members"></div>
+      <div class="muted" style="font-size:11px;margin:-6px 4px 14px">Hidden items stay on old records but no longer show in the lists. Renaming also updates old records.</div>
     </div>
   </section>
 </div>
@@ -138,6 +147,39 @@
       <span style="flex:1"></span>
       <button class="btn ghost small" id="e-cancel">Cancel</button>
       <button class="btn small" id="e-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Quick button editor -->
+<div class="modal hidden" id="pmodal">
+  <div class="modal-card">
+    <h2 id="pm-title">Edit quick button</h2>
+    <div class="field"><label>Button name</label><input id="pm-label" placeholder="e.g. Coffee"></div>
+    <div class="field"><label>Item (fills the Item box)</label><input id="pm-item" placeholder="Same as button name if empty"></div>
+    <div class="field"><label>Amount (RM)</label><input id="pm-amount" inputmode="decimal" placeholder="0.00"></div>
+    <div class="field"><label>Payment method</label><select id="pm-pay"></select></div>
+    <div class="field"><label>Expense type</label><select id="pm-cat"></select></div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn danger small" id="pm-delete">Delete</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost small" id="pm-cancel">Cancel</button>
+      <button class="btn small" id="pm-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Expense type / payment method / person editor -->
+<div class="modal hidden" id="lmodal">
+  <div class="modal-card">
+    <h2 id="lm-title">Edit</h2>
+    <div class="field"><label>Name</label><input id="lm-name"></div>
+    <div class="field" id="lm-icon-field"><label>Icon (one emoji)</label><input id="lm-icon" placeholder="e.g. 🍜" style="width:90px"></div>
+    <div class="set-row" style="border-top:0"><span>🙈 Hide from the lists</span><button class="switch" id="lm-hidden" aria-label="Hide"></button></div>
+    <div class="row" style="margin-top:10px">
+      <span style="flex:1"></span>
+      <button class="btn ghost small" id="lm-cancel">Cancel</button>
+      <button class="btn small" id="lm-save">Save</button>
     </div>
   </div>
 </div>
