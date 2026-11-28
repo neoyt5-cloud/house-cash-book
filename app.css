@@ -61,6 +61,19 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
 .tx-date { font-size: 11px; color: var(--muted); font-weight: 600; padding-top: 10px; margin-bottom: -6px; }
 .tx-date + .tx { border-top: 0; }
 .card > .tx-date:not(:first-child) { border-top: 1px solid var(--line); }
+/* Records: swipe a row right to edit, left to delete */
+.swipe { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
+.swipe:first-child, .tx-date + .swipe { border-top: 0; }
+.swipe > .tx { border-top: 0; position: relative; background: var(--card); transition: transform .2s ease; touch-action: pan-y; }
+.swipe > .tx.dragging { transition: none; }
+.swipe-bg { position: absolute; inset: 3px 0; border-radius: 12px; display: flex; align-items: center; padding: 0 16px;
+  color: #fff; font-weight: 700; font-size: 13px; opacity: 0; }
+.swipe.go-edit .swipe-bg { opacity: 1; background: var(--primary); justify-content: flex-start; }
+.swipe.go-del .swipe-bg { opacity: 1; background: var(--out); justify-content: flex-end; }
+.swipe-bg .l, .swipe-bg .r { display: none; }
+.swipe.go-edit .swipe-bg .l, .swipe.go-del .swipe-bg .r { display: inline; }
+.swipe.ready .swipe-bg { filter: brightness(.9); }
+.swipe-hint { font-size: 11px; color: var(--muted); text-align: center; margin: 8px 0 0; }
 .search-info { margin: 10px 2px 0; padding: 8px 12px; border-radius: 12px; background: var(--soft); font-size: 12px; color: var(--text); }
 .month-pick { position: relative; display: flex; align-items: center; gap: 4px; background: var(--card); box-shadow: var(--shadow);
   border-radius: 99px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid var(--line); }

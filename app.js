@@ -674,7 +674,7 @@ async function renderRecords() {
       rows.forEach(r => (days[r.date] = days[r.date] || []).push(r));
       box.innerHTML = Object.keys(days).map(d => `
         <div class="day-head"><span>${longDay(d)}</span><span>Spent <b style="color:var(--text)">${rm(spentOf(days[d]))}</b></span></div>
-        <div class="card" style="padding:4px 16px;margin-bottom:6px">${days[d].map(txRow).join('')}</div>`).join('')
+        <div class="card" style="padding:4px 16px;margin-bottom:6px">${days[d].map(swipeRow).join('')}</div>`).join('')
         || '<div class="empty">No records in this month.</div>';
       return;
     }
@@ -696,7 +696,7 @@ async function renderRecords() {
         <div class="month-head"><span>${monthLabel(months[i])}</span>
           <span class="muted">${rows.length} found · spent <b style="color:var(--text)">${rm(spentOf(rows))}</b></span></div>
         <div class="card" style="padding:4px 16px;margin-bottom:6px">${rows.map(r =>
-          `<div class="tx-date">${shortDay(r.date)}</div>${txRow(r)}`).join('')}</div>`);
+          `<div class="tx-date">${shortDay(r.date)}</div>${swipeRow(r)}`).join('')}</div>`);
     });
     $('search-info').innerHTML = `🔎 Searching <b>all months</b> · ${found} found in ${sections.length} month${sections.length === 1 ? '' : 's'} · spent <b>${rm(spent)}</b>`;
     box.innerHTML = sections.join('') || '<div class="empty">No records found in any month.</div>';
@@ -714,7 +714,7 @@ function findRecord(id) {
 }
 document.addEventListener('click', e => {
   const row = e.target.closest('.tx[data-id]');
-  if (row) openEditor(findRecord(row.dataset.id));
+  if (row && Date.now() - swipedAt > 400) openEditor(findRecord(row.dataset.id));
 });
 
 function openEditor(r) {
@@ -740,15 +740,67 @@ $('e-save').onclick = () => {
   toast('Saved changes to ' + rec.item);
 };
 
+// Asks first, then deletes. Undo puts the same record back. Returns true if deleted.
+function askDelete(rec) {
+  const r = cleanRecord(rec);
+  if (!confirm(`Delete "${r.item}" (${rm(r.amount)}) on ${r.date}?`)) return false;
+  queueChange({ op: 'delete', id: String(r.id) });
+  toast('Deleted ' + r.item, () => { queueChange({ op: 'add', record: r }); toast('Restored ' + r.item); });
+  return true;
+}
 $('e-delete').onclick = () => {
   if (!editing) return;
-  const r = cleanRecord(editing);
-  if (!confirm(`Delete "${r.item}" (${rm(r.amount)}) on ${r.date}?`)) return;
+  const r = editing;
   closeEditor();
-  queueChange({ op: 'delete', id: String(r.id) });
-  // Undo puts the same record back.
-  toast('Deleted ' + r.item, () => { queueChange({ op: 'add', record: r }); toast('Restored ' + r.item); });
+  askDelete(r);
 };
+
+// ---------- Records: swipe right to edit, left to delete ----------
+// A short drag only moves the row; past SWIPE_AT pixels, letting go does the action.
+// Up-and-down drags are left to the page, so scrolling still works.
+const SWIPE_AT = 80;
+const swipeRow = r => `<div class="swipe"><div class="swipe-bg"><span class="l">✏️ Edit</span><span class="r">🗑️ Delete</span></div>${txRow(r)}</div>`;
+let sw = null, swipedAt = 0;
+$('records').addEventListener('pointerdown', e => {
+  const row = e.target.closest('.swipe > .tx');
+  if (!row || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  sw = { row, box: row.parentElement, x: e.clientX, y: e.clientY, dx: 0, id: e.pointerId, on: false };
+});
+$('records').addEventListener('pointermove', e => {
+  if (!sw || e.pointerId !== sw.id) return;
+  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+  if (!sw.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }   // scrolling
+    if (Math.abs(dx) < 10) return;
+    sw.on = true;
+    sw.row.classList.add('dragging');
+    try { sw.row.setPointerCapture(e.pointerId); } catch (err) { /* fine without */ }
+  }
+  sw.dx = Math.max(-140, Math.min(140, dx));
+  sw.row.style.transform = `translateX(${sw.dx}px)`;
+  sw.box.classList.toggle('go-edit', sw.dx > 0);
+  sw.box.classList.toggle('go-del', sw.dx < 0);
+  sw.box.classList.toggle('ready', Math.abs(sw.dx) >= SWIPE_AT);
+});
+function endSwipe(e) {
+  if (!sw || (e && e.pointerId !== sw.id)) return;
+  const { row, box, dx, on } = sw;
+  sw = null;
+  if (!on) return;                       // just a tap: the editor opens as usual
+  swipedAt = Date.now();                 // don't treat the end of a swipe as a tap
+  row.classList.remove('dragging');
+  row.style.transform = '';
+  setTimeout(() => box.classList.remove('go-edit', 'go-del', 'ready'), 200);
+  if (Math.abs(dx) < SWIPE_AT || (e && e.type === 'pointercancel')) return;
+  const r = findRecord(row.dataset.id);
+  if (!r) return;
+  local.set('swiped', true); $('swipe-hint').classList.add('hidden');
+  if (dx > 0) openEditor(r);
+  else askDelete(r);
+}
+$('records').addEventListener('pointerup', endSwipe);
+$('records').addEventListener('pointercancel', endSwipe);
+if (local.get('swiped', false)) $('swipe-hint').classList.add('hidden');
 
 // ---------- Settings ----------
 function applyTheme() {
