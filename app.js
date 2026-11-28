@@ -254,9 +254,47 @@ function renderHome(cur) {
   $('recent').innerHTML = rows.map(txRow).join('') || '<div class="empty">No records this month yet.</div>';
 }
 
+// "2026-11" -> "2026-10"
+function prevMonth(m) {
+  const [y, mo] = m.split('-').map(Number);
+  return mo === 1 ? `${y - 1}-12` : `${y}-${pad(mo - 1)}`;
+}
+
+// Today / this week (Monday to today) / this month, and who paid how much this month.
+async function renderHomeTotals(cur) {
+  const t = today();
+  const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  const monday = ymd(d);
+  let pool = cur.records;
+  // A week that started last month needs last month's records too.
+  if (monday.slice(0, 7) < cur.month) {
+    try { pool = (await loadMonth(prevMonth(cur.month))).records.concat(pool); } catch (e) { /* show what we have */ }
+  }
+  const spent = rows => rows.filter(r => r.type === 'expense').reduce((s, r) => s + Number(r.amount), 0);
+  $('p-today').textContent = rm(spent(pool.filter(r => r.date === t)));
+  $('p-week').textContent = rm(spent(pool.filter(r => r.date >= monday && r.date <= t)));
+  $('p-month').textContent = rm(cur.spending);
+
+  const byPerson = {};
+  cur.records.filter(r => r.type === 'expense').forEach(r => {
+    const who = r.paid_by || 'Not set';
+    byPerson[who] = (byPerson[who] || 0) + Number(r.amount);
+  });
+  const people = Object.entries(byPerson).sort((a, b) => b[1] - a[1]);
+  $('by-person').innerHTML = people.map(([who, v]) => {
+    const pct = cur.spending ? v / cur.spending * 100 : 0;
+    return `<div class="person"><div class="top"><span>👤 ${esc(who)}</span><span><b>${rm(v)}</b> <span class="muted">${pct.toFixed(0)}%</span></span></div>
+      <div class="bar"><div style="width:${pct}%"></div></div></div>`;
+  }).join('') || '<div class="empty" style="margin:10px 0">No spending this month yet.</div>';
+}
+
 async function refreshHome() {
-  try { renderHome(await loadMonth(thisMonth(), true)); }
-  catch (e) { toast('Could not load: ' + e.message); }
+  try {
+    const cur = await loadMonth(thisMonth(), true);
+    renderHome(cur);
+    renderHomeTotals(cur);
+    if (!$('screen-report').classList.contains('hidden')) renderReport();
+  } catch (e) { toast('Could not load: ' + e.message); }
 }
 
 // After any add / edit / delete: reload what is on screen.
@@ -264,6 +302,135 @@ function afterChange() {
   forgetMonths();
   refreshHome();
   if (!$('screen-records').classList.contains('hidden')) renderRecords();
+}
+
+// ---------- Report ----------
+// Donut of the month's spending, then All Spending (by expense type) and By Payment Method.
+// Report remembers its own month, separate from Records.
+let repMonth = thisMonth(), reportToken = 0;
+const rmBig = n => { const [a, b] = rm(n).split('.'); return `${a}.<span class="cents">${b}</span>`; };
+const shortDate = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+$('rep-month').onchange = () => { repMonth = $('rep-month').value; renderReport(); };
+
+function fillReportPicker() {
+  const months = Array.from(new Set([thisMonth(), repMonth].concat(knownMonths))).sort().reverse();
+  $('rep-month').innerHTML = months.map(m => `<option value="${m}"${m === repMonth ? ' selected' : ''}>${monthLabel(m)}</option>`).join('');
+}
+
+// One list of pill buttons. The tinted fill shows each one's share; tap to open its records.
+function groupButtons(el, groups, subLine) {
+  el.innerHTML = groups.map(g => `
+    <div class="grp" style="--c:${g.color}">
+      <button class="grp-btn" style="background:linear-gradient(90deg, ${SOFT(g.color)} ${g.pct}%, var(--card) ${g.pct}%)">
+        <span class="ic sm" style="background:${SOFT(g.color)}">${g.icon}</span>
+        <span class="grp-name">${esc(g.name)}<small>${g.items.length} record${g.items.length === 1 ? '' : 's'} · ${g.pct.toFixed(1)}%</small></span>
+        ${g.badge || ''}
+        <b class="grp-amt">${rm(g.total)}</b>
+        <span class="chev">›</span>
+      </button>
+      <div class="detail">${g.items.map(r => `<div class="sub-row"><span class="d">${shortDate(r.date)}</span>
+        <span class="it">${esc(r.item)}<small>${esc(subLine(r))}</small></span><b class="out">−${rm(r.amount)}</b></div>`).join('')}</div>
+    </div>`).join('');
+  el.querySelectorAll('.grp').forEach(g => g.querySelector('.grp-btn').onclick = () => g.classList.toggle('open'));
+}
+
+async function renderReport() {
+  const token = ++reportToken;
+  fillReportPicker();
+  let list, prev;
+  try {
+    [list, prev] = await Promise.all([loadMonth(repMonth), loadMonth(prevMonth(repMonth))]);
+  } catch (e) {
+    $('cat-list').innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`;
+    return;
+  }
+  if (token !== reportToken) return;
+  fillReportPicker();
+
+  const exp = list.records.filter(r => r.type === 'expense');
+  const out = exp.reduce((s, r) => s + Number(r.amount), 0);
+  const newestFirst = (a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at));
+  const catOf = r => r.category || 'Others';
+
+  const byCat = {};
+  exp.forEach(r => byCat[catOf(r)] = (byCat[catOf(r)] || 0) + Number(r.amount));
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  const lastMonth = {};
+  prev.records.filter(r => r.type === 'expense').forEach(r => lastMonth[catOf(r)] = (lastMonth[catOf(r)] || 0) + Number(r.amount));
+
+  // ----- donut: solid ring, segments touch, grey halo and grey centre disc -----
+  const ring = cats.slice(0, 6);
+  const rest = cats.slice(6).reduce((s, c) => s + c[1], 0);
+  if (rest) ring.push(['Rest', rest]);
+  const OUTER = 56, INNER = 37, R = (OUTER + INNER) / 2, W = OUTER - INNER, C = 2 * Math.PI * R;
+  let off = 0;
+  let svg = '<circle cx="60" cy="60" r="59.5" fill="var(--donut-halo)"/>';
+  const segs = [];
+  if (!out) svg += `<circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--line)" stroke-width="${W}"/>`;
+  ring.forEach(([n, v], i) => {
+    const len = v / out * C;
+    const col = n === 'Rest' ? '#d4d2e0' : PALETTE[i % PALETTE.length];
+    segs.push({ name: n, value: v, mid: (off + len / 2) / C * 2 * Math.PI - Math.PI / 2 });
+    svg += `<g class="seg" data-i="${i}"><circle cx="60" cy="60" r="${R}" fill="none" stroke="${col}" stroke-width="${W}"
+      stroke-dasharray="${len} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"/></g>`;
+    off += len;
+  });
+  svg += `<circle cx="60" cy="60" r="${INNER}" fill="var(--donut-hole)" pointer-events="none"/>`;
+  $('donut').innerHTML = svg;
+  $('donut-total').innerHTML = rmBig(out);
+
+  // Point at or tap a segment: it pops out, the others fade, and a label shows type, % and amount.
+  const box = document.querySelector('.donut-box'), tip = $('donut-tip'), scale = 260 / 120;
+  function focusSeg(i) {
+    document.querySelectorAll('#donut .seg').forEach(g => {
+      g.classList.toggle('dim', i !== null && +g.dataset.i !== i);
+      g.classList.toggle('on', +g.dataset.i === i);
+    });
+    document.querySelectorAll('#cat-list .grp').forEach((c, k) => c.classList.toggle('hl', i !== null && segs[i].name !== 'Rest' && k === i));
+    if (i === null) { tip.classList.remove('show'); return; }
+    const s = segs[i];
+    const label = s.name === 'Rest' ? `📦 ${cats.length - 6} smaller types` : `${catIcon(s.name)} ${esc(s.name)}`;
+    tip.innerHTML = `<span>${label}</span><b>${(s.value / out * 100).toFixed(1)}%</b><small>${rm(s.value)}</small>`;
+    tip.style.left = (60 + R * Math.cos(s.mid)) * scale + 'px';
+    tip.style.top = (60 + R * Math.sin(s.mid)) * scale + 'px';
+    tip.classList.add('show');
+  }
+  document.querySelectorAll('#donut .seg').forEach(g => {
+    g.onpointerenter = () => focusSeg(+g.dataset.i);
+    g.onclick = e => { e.stopPropagation(); focusSeg(+g.dataset.i); };
+  });
+  box.onpointerleave = e => { if (e.pointerType === 'mouse') focusSeg(null); };
+  window.donutUnfocus = () => focusSeg(null);
+  if (!window.donutClickBound) {   // tap anywhere else to clear the focus
+    window.donutClickBound = true;
+    document.addEventListener('click', e => { if (!e.target.closest('.donut-box') && window.donutUnfocus) window.donutUnfocus(); });
+  }
+
+  // ----- All Spending: one button per expense type, with ▲▼ vs the month before -----
+  $('all-total').innerHTML = `Total <b style="color:var(--text)">${rm(out)}</b>`;
+  groupButtons($('cat-list'), cats.map(([n, v], i) => {
+    const lm = lastMonth[n];
+    let badge = '';
+    if (lm) {
+      const p = Math.round((v - lm) / lm * 100);
+      badge = p === 0 ? '<span class="badge same" title="vs last month">= 0%</span>'
+        : `<span class="badge ${p > 0 ? 'up' : 'down'}" title="vs last month">${p > 0 ? '▲' : '▼'}${Math.abs(p)}%</span>`;
+    }
+    return { name: n, total: v, pct: v / out * 100, color: i < 6 ? PALETTE[i] : '#b8b5c9', icon: catIcon(n), badge,
+      items: exp.filter(r => catOf(r) === n).sort(newestFirst) };
+  }), r => r.payment_method || 'no payment');
+  if (!cats.length) $('cat-list').innerHTML = '<div class="card empty">No spending in this month.</div>';
+
+  // ----- By Payment Method -----
+  const byPay = {};
+  exp.forEach(r => (byPay[r.payment_method || '(not set)'] = byPay[r.payment_method || '(not set)'] || []).push(r));
+  const payGroups = Object.entries(byPay)
+    .map(([n, items]) => ({ name: n, items: items.sort(newestFirst), total: items.reduce((s, r) => s + Number(r.amount), 0) }))
+    .sort((a, b) => b.total - a.total)
+    .map((g, i) => Object.assign(g, { pct: g.total / out * 100, icon: g.name === '(not set)' ? '❔' : '💳', color: PALETTE[(i + 3) % PALETTE.length] }));
+  groupButtons($('by-pay'), payGroups, r => r.category || 'Others');
+  $('pay-total').textContent = `${payGroups.length} method${payGroups.length === 1 ? '' : 's'}`;
 }
 
 // ---------- Records ----------
@@ -557,6 +724,7 @@ function go(screen) {
   ['add', 'home', 'report', 'records', 'settings'].forEach(s => $('screen-' + s).classList.toggle('hidden', s !== screen));
   window.scrollTo(0, 0);
   if (screen === 'records') renderRecords();
+  if (screen === 'report') renderReport();
 }
 $('nav').onclick = e => { const b = e.target.closest('[data-screen]'); if (b) go(b.dataset.screen); };
 document.querySelectorAll('[data-goto]').forEach(el => el.onclick = () => go(el.dataset.goto));

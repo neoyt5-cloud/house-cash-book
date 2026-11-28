@@ -96,15 +96,38 @@
         <div class="card"><div class="ic" style="background:var(--out-soft)">🧾</div>
           <div class="lbl">Spending</div><div class="val out" id="m-out"></div></div>
       </div>
+      <div class="card periods">
+        <div><div class="lbl">Today</div><b class="out" id="p-today"></b></div>
+        <div><div class="lbl">This week</div><b class="out" id="p-week"></b></div>
+        <div><div class="lbl">This month</div><b class="out" id="p-month"></b></div>
+      </div>
+      <div class="sec-head"><h2>Who paid</h2><span class="muted">this month</span></div>
+      <div class="card" style="padding:6px 16px" id="by-person"></div>
       <div class="sec-head"><h2>Transactions</h2><button class="link" data-goto="records">See all ›</button></div>
       <div class="card" style="padding:4px 16px" id="recent"></div>
     </div>
   </section>
 
-  <!-- ================= REPORT (built in step 7) ================= -->
+  <!-- ================= REPORT ================= -->
   <section id="screen-report" class="hidden">
-    <div class="page-head"><h1>Report</h1></div>
-    <div class="page-body"><div class="card soon">📊 The report is coming soon.</div></div>
+    <div class="page-head"><h1>Report</h1>
+      <label class="month-pick">📅 <select id="rep-month" aria-label="Report month"></select><span class="caret">▾</span></label></div>
+    <div class="page-body">
+      <div class="card">
+        <div class="sec-head" style="margin-top:0"><h2>Spending Report</h2></div>
+        <div class="donut-box">
+          <svg id="donut" viewBox="0 0 120 120" width="260" height="260"></svg>
+          <div class="donut-center"><div><div class="muted">Total Spending</div><b id="donut-total"></b></div></div>
+          <div class="donut-tip" id="donut-tip"></div>
+        </div>
+      </div>
+      <div class="sec-head"><h2>All Spending</h2><span class="muted" id="all-total"></span></div>
+      <div class="grp-list" id="cat-list"></div>
+      <div class="muted" style="font-size:11px;margin:6px 4px 14px">Tap a button to see its records. ▲▼ = vs the month before.</div>
+
+      <div class="sec-head"><h2>By Payment Method</h2><span class="muted" id="pay-total"></span></div>
+      <div class="grp-list" id="by-pay" style="margin-bottom:14px"></div>
+    </div>
   </section>
 
   <!-- ================= RECORDS ================= -->
