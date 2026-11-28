@@ -293,6 +293,69 @@ function afterChange() {
   if (!$('screen-records').classList.contains('hidden')) renderRecords();
 }
 
+// ---------- AI insight (Home) ----------
+// This month (so far) · Last month · This year (so far). The sheet keeps each review,
+// so opening one again costs nothing; Refresh makes a new one (one AI call).
+let insPeriod = 'month', insToken = 0;
+const insSaved = {};   // period -> last answer from the server, while the app is open
+
+function insList(title, items) {
+  return items && items.length
+    ? `<div class="ins-h">${title}</div><ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+}
+function insWhen(g) {
+  const d = new Date(String(g).replace(' ', 'T'));
+  if (isNaN(d)) return 'Made ' + esc(g);
+  return 'Made ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' +
+    d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+function renderInsight(j) {
+  $('ins-refresh').disabled = false;
+  if (j.error) {
+    $('ins-body').innerHTML = `<div class="ins-wait"><div class="out">Could not get the review: ${esc(j.error)}</div></div>`;
+    $('ins-when').textContent = ''; $('ins-refresh').textContent = '↻ Try again';
+    return;
+  }
+  $('ins-refresh').textContent = '↻ Refresh';
+  if (j.empty) {
+    $('ins-body').innerHTML = `<div class="label">${esc(j.label)}</div><div class="ins-wait muted">No spending recorded for this period yet.</div>`;
+    $('ins-when').textContent = '';
+    return;
+  }
+  const r = j.review || {};
+  $('ins-body').innerHTML = `<div class="label">${esc(j.label)}</div>` +
+    insList('📌 Where the money went', r.observations) +
+    insList('⚠️ Stands out', r.unusual) +
+    insList('💡 Ways to save', r.tips);
+  $('ins-when').textContent = insWhen(j.generated_at);
+}
+async function loadInsight(refresh) {
+  const p = insPeriod, my = ++insToken;
+  [...$('ins-seg').children].forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  if (!refresh && insSaved[p]) { renderInsight(insSaved[p]); return; }
+  $('ins-refresh').disabled = true;
+  $('ins-when').textContent = '';
+  $('ins-body').innerHTML = `<div class="ins-wait muted">✨ ${refresh ? 'Writing a new review' : 'Getting your review'}… this can take about 15 seconds.</div>`;
+  let j;
+  try { j = await api('insight', { period: p, refresh: !!refresh, today: today() }); insSaved[p] = j; }
+  catch (e) { j = { error: e.message }; }
+  if (my === insToken) renderInsight(j);
+}
+$('insight-pill').onclick = () => {
+  const box = $('insight-box');
+  const open = box.classList.toggle('hidden') === false;
+  $('insight-go').textContent = open ? 'Hide ⌄' : 'View ›';
+  if (open) loadInsight(false);
+};
+$('ins-seg').onclick = e => {
+  const b = e.target.closest('button[data-p]');
+  if (!b || b.dataset.p === insPeriod) return;
+  insPeriod = b.dataset.p;
+  loadInsight(false);
+};
+// After an error, "Try again" first asks for the saved review; otherwise Refresh makes a new one.
+$('ins-refresh').onclick = () => loadInsight(!(insSaved[insPeriod] === undefined && $('ins-refresh').textContent.includes('Try')));
+
 // ---------- Report ----------
 // Donut of the month's spending, then All Spending (by expense type) and By Payment Method.
 // Report remembers its own month, separate from Records.

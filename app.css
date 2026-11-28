@@ -84,7 +84,16 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
   justify-content: space-between; margin-bottom: 18px; width: 100%; }
 .insight-pill span:first-child { font-weight: 600; font-size: 14px; }
 .insight-pill .go { background: rgba(255,255,255,.12); padding: 5px 11px; border-radius: 99px; font-size: 12px; }
-.insight-box li { margin-bottom: 8px; font-size: 14px; }
+.insight-box { margin-top: -8px; margin-bottom: 18px; }
+.insight-box .seg button { font-size: 13px; padding: 8px 4px; }
+.insight-box .label { font-weight: 700; font-size: 14px; margin-bottom: 2px; }
+.insight-box .ins-h { font-weight: 700; font-size: 13px; margin: 14px 0 6px; }
+.insight-box ul { padding-left: 18px; margin: 0; }
+.insight-box li { margin-bottom: 8px; font-size: 14px; line-height: 1.45; }
+.insight-box .ins-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px;
+  padding-top: 10px; border-top: 1px solid var(--line); }
+.insight-box .ins-foot .muted { font-size: 12px; }
+.insight-box .ins-wait { padding: 18px 0; text-align: center; }
 
 /* transaction rows */
 .tx { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }

@@ -101,6 +101,14 @@
         <div><div class="lbl">This week</div><b class="out" id="p-week"></b></div>
         <div><div class="lbl">This month</div><b class="out" id="p-month"></b></div>
       </div>
+      <button class="insight-pill" id="insight-pill"><span>✨ Your insight is ready</span><span class="go" id="insight-go">View ›</span></button>
+      <div class="card insight-box hidden" id="insight-box">
+        <div class="seg" id="ins-seg">
+          <button data-p="month" class="on">This month</button><button data-p="last">Last month</button><button data-p="year">This year</button>
+        </div>
+        <div id="ins-body"></div>
+        <div class="ins-foot"><span class="muted" id="ins-when"></span><button class="link" id="ins-refresh">↻ Refresh</button></div>
+      </div>
       <div class="sec-head"><h2>Transactions</h2><button class="link" data-goto="records">See all ›</button></div>
       <div class="card" style="padding:4px 16px" id="recent"></div>
     </div>
