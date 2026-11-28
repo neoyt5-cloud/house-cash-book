@@ -30,7 +30,6 @@ const local = {
 };
 
 let config = local.get('config', null);   // categories, payment methods, members, quick buttons
-const monthCache = {};                     // 'YYYY-MM' -> { openBalance, cashIn, spending, closingBalance, records, months }
 let knownMonths = [];                      // months that have records, newest first
 
 // ---------- talking to the Google Sheet ----------
@@ -52,14 +51,167 @@ async function api(action, data, passcode) {
   return j;
 }
 
-async function loadMonth(m, force) {
-  if (!force && monthCache[m]) return monthCache[m];
-  const j = await api('list', { month: m });
-  monthCache[m] = j;
-  knownMonths = j.months || [];
-  return j;
+// ---------- the phone's own copy of the records ----------
+// The app always reads this copy, so every screen opens at once, even without internet.
+//   store.server : the records as the sheet had them at the last sync (null = never synced on this phone)
+//   store.outbox : changes made on this phone that the sheet doesn't have yet, oldest first
+// What you see = the sheet's copy with the outbox laid on top. syncNow() sends the outbox
+// and brings back every record (your partner's, the 6am recurring items, hand edits in the sheet).
+const store = {
+  server: local.get('records', null),
+  outbox: local.get('outbox', []),
+  syncedAt: local.get('syncedAt', '')
+};
+// Records saved by the earlier offline queue move into the outbox.
+(function () {
+  const old = local.get('queue', []);
+  if (old.length) { old.forEach(r => store.outbox.push({ op: 'add', record: r })); local.set('outbox', store.outbox); }
+  local.del('queue');
+})();
+
+let view = null;   // allRecords() result, until something changes
+const opId = o => String(o.op === 'delete' ? o.id : o.record.id);
+
+function allRecords() {
+  if (view) return view;
+  const map = new Map((store.server || []).map(r => [String(r.id), r]));
+  store.outbox.forEach(o => {
+    const id = opId(o);
+    if (o.op === 'delete') { map.delete(id); return; }
+    map.set(id, Object.assign({}, map.get(id) || {}, o.record, o.error ? { _error: o.error } : { _pending: true }));
+  });
+  return (view = [...map.values()]);
 }
-function forgetMonths() { Object.keys(monthCache).forEach(k => delete monthCache[k]); }
+const hasData = () => store.server !== null || store.outbox.length > 0;
+
+// One month, worked out on the phone (the same sums the sheet's "list" used to do).
+function monthData(m) {
+  const all = allRecords();
+  const r2 = n => Math.round(n * 100) / 100;
+  let openBalance = 0, openingIn = 0, cashIn = 0, spending = 0;
+  const records = [];
+  all.forEach(r => {
+    const k = String(r.date).slice(0, 7);
+    if (k < m) openBalance += sign(r);
+    else if (k === m) records.push(r);
+  });
+  records.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  records.forEach(r => {
+    const a = Number(r.amount) || 0;
+    if (r.type === 'expense') spending += a; else if (r.type === 'opening') openingIn += a; else cashIn += a;
+  });
+  knownMonths = [...new Set(all.map(r => String(r.date).slice(0, 7)))].filter(x => /^\d{4}-\d{2}$/.test(x)).sort().reverse();
+  return { month: m, openBalance: r2(openBalance), openingIn: r2(openingIn), cashIn: r2(cashIn), spending: r2(spending),
+    closingBalance: r2(openBalance + openingIn + cashIn - spending), records, months: knownMonths };
+}
+async function loadMonth(m) { return monthData(m); }
+
+// A change made on this phone: shown at once, then sent to the sheet.
+// Changes to the same record are merged while they wait, so the sheet gets as few as possible.
+// Changes already on their way (inFlight) are left alone.
+const inFlight = new Set();
+function queueChange(o) {
+  const id = opId(o), waiting = x => !inFlight.has(x) && opId(x) === id;
+  const ob = store.outbox;
+  const add = ob.findIndex(x => x.op === 'add' && waiting(x));
+  if (o.op === 'update') {
+    const upd = ob.findIndex(x => x.op === 'update' && waiting(x));
+    if (add >= 0) ob[add] = { op: 'add', record: Object.assign({}, ob[add].record, o.record) };
+    else if (upd >= 0) ob[upd] = o;
+    else ob.push(o);
+  } else if (o.op === 'delete') {
+    // Never reached the sheet: just forget it. Otherwise drop its waiting edits and send the delete.
+    store.outbox = ob.filter(x => !(waiting(x) && (x.op === 'update' || (add >= 0 && x.op === 'add'))));
+    if (add < 0) store.outbox.push(o);
+  } else {
+    // Adding back a record whose delete hasn't been sent (Undo): cancel the delete instead.
+    const del = ob.findIndex(x => x.op === 'delete' && waiting(x));
+    if (del >= 0) { ob.splice(del, 1); ob.push({ op: 'update', record: o.record }); }
+    else ob.push(o);
+  }
+  saveOutbox();
+  afterChange();
+  syncSoon();
+}
+function saveOutbox() { view = null; local.set('outbox', store.outbox); showSyncBadge(); }
+
+// Sends the outbox and brings back every record, in one call.
+let syncing = false, syncAgain = false, syncError = '', syncTimer = null;
+function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 300); }
+async function syncNow() {
+  if (syncing) { syncAgain = true; return; }
+  if (!navigator.onLine) { showSyncBadge(); return; }
+  syncing = true; showSyncBadge();
+  const sent = store.outbox.slice();
+  sent.forEach(o => inFlight.add(o));
+  try {
+    const j = await api('sync', { ops: sent.map(o => o.op === 'delete' ? { op: 'delete', id: o.id }
+      : { op: o.op, record: cleanRecord(o.record) }) });
+    const failed = new Map();
+    (j.results || []).forEach((res, i) => { if (res && res.error) failed.set(sent[i], res.error); });
+    store.outbox = store.outbox.filter(o => !inFlight.has(o) || failed.has(o));
+    store.outbox.forEach(o => { if (failed.has(o)) o.error = failed.get(o); });
+    syncError = failed.size ? [...failed.values()][0] : '';
+    if (failed.size) toast('Could not sync: ' + syncError);
+    store.server = j.records || [];
+    store.syncedAt = new Date().toISOString();
+    local.set('records', store.server);
+    local.set('syncedAt', store.syncedAt);
+    saveOutbox();
+    afterChange();
+  } catch (e) {
+    if (!e.offline) { syncError = e.message; toast('Could not sync: ' + e.message); }
+  } finally {
+    sent.forEach(o => inFlight.delete(o));
+    syncing = false; showSyncBadge();
+    if (syncAgain) { syncAgain = false; syncSoon(); }
+  }
+}
+// Only the sheet's own fields are sent (not the phone's notes like the running balance).
+function cleanRecord(r) {
+  const c = Object.assign({}, r);
+  ['bal', '_pending', '_error'].forEach(k => delete c[k]);
+  return c;
+}
+
+function showSyncBadge() {
+  const n = store.outbox.length;
+  const b = $('sync-badge');
+  b.classList.toggle('hidden', !n);
+  document.body.classList.toggle('has-queue', !!n);
+  const bad = store.outbox.some(o => o.error) || (!!syncError && !!n);
+  b.classList.toggle('err', bad);
+  b.textContent = syncing ? `⏳ Syncing ${n}…` : bad ? `⚠️ ${n} not synced · tap` : `⏳ ${n} waiting to sync`;
+  showSyncStatus();
+}
+
+// The small line under the balance on Home: when this phone last got the sheet's records.
+function syncWhen(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return '';
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (ymd(d) === today()) return 'today, ' + time;
+  if (ymd(d) === ymd(y)) return 'yesterday, ' + time;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + time;
+}
+function showSyncStatus() {
+  const el = $('sync-status'); if (!el) return;
+  const n = store.outbox.length, when = syncWhen(store.syncedAt);
+  const last = when ? ' · last synced ' + when : '';
+  const bad = store.outbox.some(o => o.error);
+  let text;
+  if (syncing) text = '↻ Syncing…';
+  else if (bad) text = `⚠️ ${n} change${n > 1 ? 's' : ''} not synced`;
+  else if (!navigator.onLine) text = '📴 Offline' + (n ? ` · ${n} waiting` : '') + last;
+  else if (n) text = `⏳ ${n} waiting${last}`;
+  else text = when ? '✓ Synced ' + when : 'Not synced yet';
+  el.textContent = text;
+  el.classList.toggle('warn', bad || !navigator.onLine);
+}
+$('sync-status').onclick = () => $('sync-badge').onclick ? $('sync-badge').onclick() : syncNow();
+window.addEventListener('offline', showSyncStatus);
+setInterval(showSyncStatus, 60000);   // keeps "today" / "yesterday" right
 
 // A month's records, oldest first, each with its running balance.
 function withBalance(list) {
@@ -147,91 +299,34 @@ function makeForm(p) {
 const addForm = makeForm('c-');
 function flash() { $('c-form').classList.add('flash'); setTimeout(() => $('c-form').classList.remove('flash'), 600); }
 
-$('c-save').onclick = async () => {
+// Saving goes to the phone's copy at once; the sheet gets it in the background.
+$('c-save').onclick = () => {
   const r = addForm.read(); if (!r) return;
   r.id = newId();
   r.paid_by = local.get('me', '');
-  const btn = $('c-save');
-  btn.disabled = true; btn.textContent = 'Saving…';
-  try {
-    // No internet: keep it on this phone and send it later (see the offline queue below).
-    if (!navigator.onLine || queue.list().length) { saveOffline(r); return; }
-    try { await api('add', { record: r }); }
-    catch (e) { if (e.offline) { saveOffline(r); return; } throw e; }
-    local.set('lastPay', r.payment_method);
-    // Item and Amount clear; Date, Payment and the expense type stay.
-    $('c-item').value = ''; $('c-amount').value = ''; $('quick').value = '';
-    toast(`Saved ${r.item} · ${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}`, async () => {
-      await api('delete', { id: r.id });
-      toast('Removed ' + r.item);
-      afterChange();
-    });
-    afterChange();
-  } catch (e) {
-    alert('Not saved: ' + e.message);
-  } finally {
-    btn.disabled = false; btn.textContent = 'Save';
-  }
-};
-
-// ---------- offline queue ----------
-// New records saved without internet wait here (on this phone) and are sent, oldest first,
-// when the phone is back online. Each record has its own id, so sending one twice is harmless:
-// the sheet ignores an id it already has.
-const queue = {
-  list() { return local.get('queue', []); },
-  save(l) { local.set('queue', l); showSyncBadge(); },
-  push(r) { const l = queue.list(); l.push(r); queue.save(l); },
-  remove(id) { queue.save(queue.list().filter(x => x.id !== id)); }
-};
-let syncing = false, syncError = '';
-
-function showSyncBadge() {
-  const n = queue.list().length;
-  $('sync-badge').classList.toggle('hidden', !n);
-  document.body.classList.toggle('has-queue', !!n);
-  $('sync-badge').classList.toggle('err', !!syncError);
-  $('sync-badge').textContent = syncing ? `⏳ Syncing ${n}…` : `⏳ ${n} waiting to sync`;
-}
-
-function saveOffline(r) {
-  queue.push(r);
+  r.created_at = new Date().toISOString();
+  queueChange({ op: 'add', record: r });
   local.set('lastPay', r.payment_method);
+  // Item and Amount clear; Date, Payment and the expense type stay.
   $('c-item').value = ''; $('c-amount').value = ''; $('quick').value = '';
-  toast(`Saved on this phone · ${r.item} · ${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}. It will sync when you're online.`,
-    async () => {
-      if (queue.list().some(x => x.id === r.id)) { queue.remove(r.id); toast('Removed ' + r.item); }
-      else { await api('delete', { id: r.id }); toast('Removed ' + r.item); afterChange(); }
-    });
-  syncQueue();
-}
-
-// Sends the waiting records one by one. Stops at the first problem and tries again later.
-async function syncQueue() {
-  if (syncing || !queue.list().length || !navigator.onLine) { showSyncBadge(); return; }
-  syncing = true; syncError = ''; showSyncBadge();
-  let sent = 0;
-  try {
-    for (const r of queue.list()) {
-      await api('add', { record: r });
-      queue.remove(r.id);
-      sent++;
-    }
-  } catch (e) {
-    // No internet again: just wait. Any other problem: say what it is (tap the badge to retry).
-    if (!e.offline) { syncError = e.message; toast('Could not sync: ' + e.message); }
-  } finally {
-    syncing = false; showSyncBadge();
-    if (sent) { toast(`Synced ${sent} record${sent > 1 ? 's' : ''} ✓`); afterChange(); }
-  }
-}
-$('sync-badge').onclick = () => {
-  if (!navigator.onLine) { toast('Still offline. The records will sync when you are back online.'); return; }
-  syncQueue();
+  toast(`Saved ${r.item} · ${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}` +
+    (navigator.onLine ? '' : ' · will sync when online'), () => {
+    queueChange({ op: 'delete', id: r.id });
+    toast('Removed ' + r.item);
+  });
 };
-window.addEventListener('online', syncQueue);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncQueue(); });
-setInterval(() => { if (queue.list().length) syncQueue(); }, 60000);
+
+// When to sync: at start-up, when the phone is back online, when the app is opened again,
+// every 2 minutes while it is open, and soon after every change. Tap the badge to try now.
+$('sync-badge').onclick = () => {
+  if (!navigator.onLine) { toast('Still offline. Your changes will sync when you are back online.'); return; }
+  const bad = store.outbox.find(o => o.error);
+  if (bad) toast(`"${(bad.record && bad.record.item) || 'A change'}" was not accepted: ${bad.error}. Tap the record to fix it.`);
+  syncNow();
+};
+window.addEventListener('online', syncNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 120000);
 
 // "Type it lazily": the AI reads one line and fills the form. Nothing is saved until Save.
 $('quick-go').onclick = async () => {
@@ -295,7 +390,8 @@ function txRow(r) {
   const icon = r.type === 'expense' ? catIcon(r.category) : ICONS[r.type];
   const kind = r.type === 'opening' ? 'Open Balance' : r.type === 'cash_in' ? 'Cash In' : esc(r.category);
   const sub = kind + ' · ' + (r.payment_method ? esc(r.payment_method) : '<span class="out">no payment</span>') +
-    (r.recurring_id ? ' · 🔁' : '');
+    (r.recurring_id ? ' · 🔁' : '') +
+    (r._error ? ' · <span class="out">⚠️ not synced</span>' : r._pending ? ' · ⏳' : '');
   return `<div class="tx" data-id="${esc(r.id)}"><div class="ic" style="background:${SOFT(c)}">${icon}</div>
     <div class="mid"><div class="t">${esc(r.item)}</div><div class="s">${sub}</div></div>
     <div class="r"><div class="amt ${r.type === 'expense' ? 'out' : 'in'}">${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}</div>
@@ -308,8 +404,6 @@ function renderHome(cur) {
   const openings = cur.openingIn !== undefined ? cur.openingIn
     : cur.records.filter(r => r.type === 'opening').reduce((s, r) => s + Number(r.amount), 0);
   const cashIn = cur.openingIn !== undefined ? cur.cashIn : cur.cashIn - openings;
-  const diff = cashIn - cur.spending;
-  $('hero-sub').textContent = `${diff >= 0 ? '+' : '−'}${rm(Math.abs(diff))} this month`;
   $('open-bal').textContent = rm(cur.openBalance + openings);
   $('m-in').textContent = rm(cashIn);
   $('m-out').textContent = rm(cur.spending);
@@ -339,20 +433,22 @@ async function renderHomeTotals(cur) {
   $('p-month').textContent = rm(cur.spending);
 }
 
-async function refreshHome() {
-  try {
-    const cur = await loadMonth(thisMonth(), true);
-    renderHome(cur);
-    renderHomeTotals(cur);
-    if (!$('screen-report').classList.contains('hidden')) renderReport();
-  } catch (e) { toast('Could not load: ' + e.message); }
+function refreshHome() {
+  if (!hasData()) {   // a new phone that has never synced: nothing to show yet
+    $('recent').innerHTML = `<div class="empty">${navigator.onLine ? 'Loading your records…' : 'Connect to the internet once to load your records.'}</div>`;
+    return;
+  }
+  const cur = monthData(thisMonth());
+  renderHome(cur);
+  renderHomeTotals(cur);
 }
 
-// After any add / edit / delete: reload what is on screen.
+// After any change (here or from a sync): redraw what is on screen.
 function afterChange() {
-  forgetMonths();
+  view = null;
   refreshHome();
   if (!$('screen-records').classList.contains('hidden')) renderRecords();
+  if (!$('screen-report').classList.contains('hidden')) renderReport();
 }
 
 // ---------- AI insight (Home) ----------
@@ -570,7 +666,6 @@ async function renderRecords() {
   try {
     if (!q) {
       $('search-info').classList.add('hidden');
-      if (!monthCache[recMonth]) box.innerHTML = '<div class="empty">Loading…</div>';
       const list = await loadMonth(recMonth);
       if (token !== renderToken) return;
       fillMonthPicker();
@@ -615,11 +710,7 @@ const editForm = makeForm('e-');
 let editing = null;
 
 function findRecord(id) {
-  for (const m of Object.keys(monthCache)) {
-    const r = monthCache[m].records.find(x => String(x.id) === id);
-    if (r) return r;
-  }
-  return null;
+  return allRecords().find(x => String(x.id) === id) || null;
 }
 document.addEventListener('click', e => {
   const row = e.target.closest('.tx[data-id]');
@@ -641,35 +732,22 @@ const closeEditor = () => { $('emodal').classList.add('hidden'); editing = null;
 $('e-cancel').onclick = closeEditor;
 $('emodal').onclick = e => { if (e.target === $('emodal')) closeEditor(); };
 
-$('e-save').onclick = async () => {
+$('e-save').onclick = () => {
   const r = editForm.read(); if (!r || !editing) return;
-  const rec = Object.assign({}, editing, r);
-  delete rec.bal;
-  const btn = $('e-save'); btn.disabled = true; btn.textContent = 'Saving…';
-  try {
-    await api('update', { record: rec });
-    closeEditor(); toast('Saved changes to ' + rec.item); afterChange();
-  } catch (e) { alert('Not saved: ' + e.message); }
-  finally { btn.disabled = false; btn.textContent = 'Save'; }
+  const rec = cleanRecord(Object.assign({}, editing, r));
+  closeEditor();
+  queueChange({ op: 'update', record: rec });
+  toast('Saved changes to ' + rec.item);
 };
 
-$('e-delete').onclick = async () => {
+$('e-delete').onclick = () => {
   if (!editing) return;
-  const r = editing;
+  const r = cleanRecord(editing);
   if (!confirm(`Delete "${r.item}" (${rm(r.amount)}) on ${r.date}?`)) return;
-  const btn = $('e-delete'); btn.disabled = true;
-  try {
-    await api('delete', { id: r.id });
-    closeEditor();
-    // Undo puts the same record back.
-    toast('Deleted ' + r.item, async () => {
-      const back = Object.assign({}, r); delete back.bal;
-      await api('add', { record: back });
-      toast('Restored ' + r.item); afterChange();
-    });
-    afterChange();
-  } catch (e) { alert('Not deleted: ' + e.message); }
-  finally { btn.disabled = false; }
+  closeEditor();
+  queueChange({ op: 'delete', id: String(r.id) });
+  // Undo puts the same record back.
+  toast('Deleted ' + r.item, () => { queueChange({ op: 'add', record: r }); toast('Restored ' + r.item); });
 };
 
 // ---------- Settings ----------
@@ -794,7 +872,7 @@ $('lm-save').onclick = async () => {
   if (await saveSettings('saveList', { tab: LISTS[kind].tab, items }, $('lm-save'))) {
     // Renaming the person on this phone: remember the new name.
     if (kind === 'members' && oldName && oldName === local.get('me', '')) { local.set('me', name); renderConfig(); }
-    if (oldName && oldName !== name) afterChange();   // old records now show the new name
+    if (oldName && oldName !== name) syncNow();   // the sheet renamed old records: fetch them
     closeListItem();
     toast('Saved ' + name);
   }
@@ -953,8 +1031,9 @@ async function start() {
     new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
   go('add');
   if (config) renderConfig();          // show the saved lists straight away
-  syncQueue();                          // send anything saved while offline
-  refreshHome();
+  refreshHome();                        // from the phone's copy: instant
+  showSyncBadge();
+  syncNow();                            // then send changes and get the latest from the sheet
   try {                                 // then get the latest lists from the sheet
     config = (await api('config')).config;
     local.set('config', config);

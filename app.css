@@ -39,6 +39,10 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
   color: #1f0a00; text-shadow: 0 2px 10px rgba(255, 240, 200, .45); }
 .hero-center .big .cents { color: #7a2c00; font-size: 0.8em; }
 .hero-center .sub { font-size: 12px; opacity: .85; }
+/* "✓ Synced today, 23:45" under the balance on Home (tap = sync now) */
+.sync-status { margin-top: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 99px;
+  background: rgba(255,255,255,.22); color: #fff; font-size: 11px; font-weight: 600; }
+.sync-status.warn { background: rgba(122,44,0,.55); }
 
 /* ---------- white sheet that overlaps the hero ---------- */
 .sheet { background: var(--bg); border-radius: 26px 26px 0 0; margin-top: -26px; position: relative; z-index: 2; padding: 18px 16px 10px; }
