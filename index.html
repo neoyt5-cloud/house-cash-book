@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>House cash book</title>
+<meta name="theme-color" content="#ff7b1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="House cash book">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ================= FIRST-TIME SETUP (once per phone) ================= -->
+<section id="screen-setup" class="setup hidden">
+  <div class="hero">
+    <div class="hero-center">
+      <div class="label">Welcome to</div>
+      <div class="big">House cash book</div>
+    </div>
+  </div>
+  <div class="sheet">
+    <div class="card">
+      <p id="setup-msg">Type the family passcode to connect this phone.</p>
+      <div class="field"><label>Family passcode</label>
+        <input id="s-pass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></div>
+      <button class="btn" id="s-connect">Connect</button>
+      <div class="error" id="s-error"></div>
+      <div id="s-me-box" class="hidden">
+        <div class="field" style="margin-top:8px"><label>Who am I on this phone?</label><select id="s-me"></select></div>
+        <button class="btn" id="s-start">Start</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="app hidden" id="app">
+
+  <!-- ================= ADD (the + button) ================= -->
+  <section id="screen-add">
+    <div class="hero" style="padding-bottom:40px">
+      <div class="hero-top"><div class="pill" data-today></div></div>
+      <div class="hero-center">
+        <div class="label">Current Balance</div>
+        <div class="big" data-balance>…</div>
+      </div>
+    </div>
+    <div class="sheet">
+      <div class="add-layout">
+        <div class="left-col">
+          <div class="card form" id="c-form">
+            <div class="seg" id="c-seg">
+              <button class="on exp" data-type="expense">Spending</button>
+              <button data-type="cash_in">Cash In</button>
+            </div>
+            <div class="field"><label>Date</label><input id="c-date" type="date"></div>
+            <div class="field"><label>Item</label><input id="c-item" placeholder="e.g. Aeon, Hotpot, 麦苗"></div>
+            <div class="field"><label>Amount (RM)</label><input id="c-amount" inputmode="decimal" placeholder="0.00"></div>
+            <div class="field"><label>Payment method</label><select id="c-pay"></select></div>
+            <div class="field" id="c-cat-field"><label>Expense type</label><select id="c-cat"></select></div>
+            <button class="btn" id="c-save" style="margin-top:4px">Save</button>
+          </div>
+        </div>
+        <div class="presets-col"><div id="presets"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= HOME ================= -->
+  <section id="screen-home" class="hidden">
+    <div class="hero">
+      <div class="hero-top"><div class="pill" data-today></div></div>
+      <div class="hero-center">
+        <div class="label">Current Balance</div>
+        <div class="big" data-balance>…</div>
+        <div class="sub" id="hero-sub"></div>
+      </div>
+    </div>
+    <div class="sheet">
+      <div class="sec-head"><h2>Your Money</h2><span class="link">Open Balance <b id="open-bal"></b></span></div>
+      <div class="money">
+        <div class="card"><div class="ic" style="background:var(--in-soft)">💰</div>
+          <div class="lbl">Cash In</div><div class="val in" id="m-in"></div></div>
+        <div class="card"><div class="ic" style="background:var(--out-soft)">🧾</div>
+          <div class="lbl">Spending</div><div class="val out" id="m-out"></div></div>
+      </div>
+      <div class="sec-head"><h2>Transactions</h2><button class="link" data-goto="records">See all ›</button></div>
+      <div class="card" style="padding:4px 16px" id="recent"></div>
+    </div>
+  </section>
+
+  <!-- ================= REPORT (built in step 7) ================= -->
+  <section id="screen-report" class="hidden">
+    <div class="page-head"><h1>Report</h1></div>
+    <div class="page-body"><div class="card soon">📊 The report is coming soon.</div></div>
+  </section>
+
+  <!-- ================= RECORDS ================= -->
+  <section id="screen-records" class="hidden">
+    <div class="page-head"><h1>Records</h1>
+      <label class="month-pick">📅 <select id="rec-month" aria-label="Records month"></select><span class="caret">▾</span></label></div>
+    <div class="page-body">
+      <input id="search" type="search" placeholder="🔍  Search all months: item, type, payment…" style="background:var(--card);border-color:transparent;box-shadow:var(--shadow)">
+      <div class="search-info hidden" id="search-info"></div>
+      <div id="records"></div>
+    </div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="screen-settings" class="hidden">
+    <div class="page-head"><h1>Settings</h1></div>
+    <div class="page-body">
+      <div class="card">
+        <div class="set-row"><span>🌙 Dark mode</span><button class="switch" id="theme" aria-label="Dark mode"></button></div>
+        <div class="set-row"><span>👤 Who am I on this phone</span><select id="me" style="width:auto;padding:6px 10px"></select></div>
+        <div class="set-row"><span>🔑 Passcode</span><button class="link-btn" id="forget">Forget on this phone</button></div>
+      </div>
+      <div class="muted" style="margin:0 4px">More settings (expense types, payment methods, quick buttons) are coming soon.</div>
+    </div>
+  </section>
+</div>
+
+<!-- Record editor (tap a record) -->
+<div class="modal hidden" id="emodal">
+  <div class="modal-card">
+    <h2>Edit record</h2>
+    <div class="seg" id="e-seg"></div>
+    <div class="field"><label>Date</label><input id="e-date" type="date"></div>
+    <div class="field"><label>Item</label><input id="e-item"></div>
+    <div class="field"><label>Amount (RM)</label><input id="e-amount" inputmode="decimal"></div>
+    <div class="field"><label>Payment method</label><select id="e-pay"></select></div>
+    <div class="field" id="e-cat-field"><label>Expense type</label><select id="e-cat"></select></div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn danger small" id="e-delete">Delete</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost small" id="e-cancel">Cancel</button>
+      <button class="btn small" id="e-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span id="toast-msg"></span><button id="toast-undo">Undo</button></div>
+
+<nav class="hidden" id="nav"><div class="inner">
+  <button class="tab" data-screen="home"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 3 10v10a1 1 0 0 0 1 1h5v-6h6v6h5a1 1 0 0 0 1-1V10z"/></svg>Home</button>
+  <button class="tab" data-screen="report"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 20h4V10H4zm6 0h4V4h-4zm6 0h4v-7h-4z"/></svg>Report</button>
+  <button class="plus on" data-screen="add" aria-label="Add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 4.5v15M4.5 12h15"/></svg></button>
+  <button class="tab" data-screen="records"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h9l5 5v15H6zM14 3v5h5M9 12h8v1.6H9zm0 4h8v1.6H9z"/></svg>Records</button>
+  <button class="tab" data-screen="settings"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>Settings</button>
+</div></nav>
+
+<script src="app.js"></script>
+</body>
+</html>
