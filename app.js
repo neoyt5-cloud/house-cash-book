@@ -157,7 +157,7 @@ $('c-save').onclick = async () => {
     await api('add', { record: r });
     local.set('lastPay', r.payment_method);
     // Item and Amount clear; Date, Payment and the expense type stay.
-    $('c-item').value = ''; $('c-amount').value = '';
+    $('c-item').value = ''; $('c-amount').value = ''; $('quick').value = '';
     toast(`Saved ${r.item} · ${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}`, async () => {
       await api('delete', { id: r.id });
       toast('Removed ' + r.item);
@@ -170,6 +170,28 @@ $('c-save').onclick = async () => {
     btn.disabled = false; btn.textContent = 'Save';
   }
 };
+
+// "Type it lazily": the AI reads one line and fills the form. Nothing is saved until Save.
+$('quick-go').onclick = async () => {
+  const text = $('quick').value.trim();
+  if (!text) { $('quick').focus(); return; }
+  const btn = $('quick-go');
+  btn.disabled = true; btn.textContent = '…';
+  try {
+    const r = (await api('parse', { text, today: today() })).result;
+    addForm.fill({ type: r.type, date: r.date || $('c-date').value, item: r.item, amount: r.amount,
+      payment_method: r.payment_method || $('c-pay').value, category: r.category });
+    flash();
+    // Point at whatever still needs filling in.
+    if (!r.amount) { $('c-amount').focus(); toast('Please type the amount'); }
+    else if (r.type === 'expense' && !r.category) toast('Please choose the expense type');
+  } catch (e) {
+    toast('Could not fill: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Fill';
+  }
+};
+$('quick').onkeydown = e => { if (e.key === 'Enter') $('quick-go').click(); };
 
 // Quick buttons: tap fills the form (it does not save). Hold ~0.5 s to edit. The dashed ＋ adds one.
 const presetIcon = q => q.type === 'cash_in' ? ICONS.cash_in : catIcon(q.category);

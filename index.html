@@ -63,6 +63,15 @@
             <div class="field" id="c-cat-field"><label>Expense type</label><select id="c-cat"></select></div>
             <button class="btn" id="c-save" style="margin-top:4px">Save</button>
           </div>
+          <!-- Type it lazily: directly under the form, same width -->
+          <div class="card lazy">
+            <h2>✨ Type it lazily</h2>
+            <div class="row">
+              <input id="quick" placeholder="e.g. aeon 85.30 mbb" enterkeyhint="go">
+              <button class="btn small" id="quick-go">Fill</button>
+            </div>
+            <div class="muted" style="margin-top:8px;font-size:12px">Fills the form for you, then you press Save. Try <i>hotpot 387 uob</i>, <i>grab 12 yesterday</i> or <i>cash in 5000 mbb</i></div>
+          </div>
         </div>
         <div class="presets-col"><div id="presets"></div></div>
       </div>
