@@ -39,7 +39,7 @@ async function api(action, data, passcode) {
   const body = Object.assign({ passcode: passcode !== undefined ? passcode : local.get('passcode', ''), action }, data || {});
   let res;
   try { res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(body) }); }
-  catch (e) { throw new Error('No internet connection'); }
+  catch (e) { const err = new Error('No internet connection'); err.offline = true; throw err; }
   if (!res.ok) throw new Error('Server error ' + res.status);
   const j = await res.json();
   if (!j.ok) {
@@ -154,7 +154,10 @@ $('c-save').onclick = async () => {
   const btn = $('c-save');
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
-    await api('add', { record: r });
+    // No internet: keep it on this phone and send it later (see the offline queue below).
+    if (!navigator.onLine || queue.list().length) { saveOffline(r); return; }
+    try { await api('add', { record: r }); }
+    catch (e) { if (e.offline) { saveOffline(r); return; } throw e; }
     local.set('lastPay', r.payment_method);
     // Item and Amount clear; Date, Payment and the expense type stay.
     $('c-item').value = ''; $('c-amount').value = ''; $('quick').value = '';
@@ -170,6 +173,65 @@ $('c-save').onclick = async () => {
     btn.disabled = false; btn.textContent = 'Save';
   }
 };
+
+// ---------- offline queue ----------
+// New records saved without internet wait here (on this phone) and are sent, oldest first,
+// when the phone is back online. Each record has its own id, so sending one twice is harmless:
+// the sheet ignores an id it already has.
+const queue = {
+  list() { return local.get('queue', []); },
+  save(l) { local.set('queue', l); showSyncBadge(); },
+  push(r) { const l = queue.list(); l.push(r); queue.save(l); },
+  remove(id) { queue.save(queue.list().filter(x => x.id !== id)); }
+};
+let syncing = false, syncError = '';
+
+function showSyncBadge() {
+  const n = queue.list().length;
+  $('sync-badge').classList.toggle('hidden', !n);
+  document.body.classList.toggle('has-queue', !!n);
+  $('sync-badge').classList.toggle('err', !!syncError);
+  $('sync-badge').textContent = syncing ? `⏳ Syncing ${n}…` : `⏳ ${n} waiting to sync`;
+}
+
+function saveOffline(r) {
+  queue.push(r);
+  local.set('lastPay', r.payment_method);
+  $('c-item').value = ''; $('c-amount').value = ''; $('quick').value = '';
+  toast(`Saved on this phone · ${r.item} · ${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}. It will sync when you're online.`,
+    async () => {
+      if (queue.list().some(x => x.id === r.id)) { queue.remove(r.id); toast('Removed ' + r.item); }
+      else { await api('delete', { id: r.id }); toast('Removed ' + r.item); afterChange(); }
+    });
+  syncQueue();
+}
+
+// Sends the waiting records one by one. Stops at the first problem and tries again later.
+async function syncQueue() {
+  if (syncing || !queue.list().length || !navigator.onLine) { showSyncBadge(); return; }
+  syncing = true; syncError = ''; showSyncBadge();
+  let sent = 0;
+  try {
+    for (const r of queue.list()) {
+      await api('add', { record: r });
+      queue.remove(r.id);
+      sent++;
+    }
+  } catch (e) {
+    // No internet again: just wait. Any other problem: say what it is (tap the badge to retry).
+    if (!e.offline) { syncError = e.message; toast('Could not sync: ' + e.message); }
+  } finally {
+    syncing = false; showSyncBadge();
+    if (sent) { toast(`Synced ${sent} record${sent > 1 ? 's' : ''} ✓`); afterChange(); }
+  }
+}
+$('sync-badge').onclick = () => {
+  if (!navigator.onLine) { toast('Still offline. The records will sync when you are back online.'); return; }
+  syncQueue();
+};
+window.addEventListener('online', syncQueue);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncQueue(); });
+setInterval(() => { if (queue.list().length) syncQueue(); }, 60000);
 
 // "Type it lazily": the AI reads one line and fills the form. Nothing is saved until Save.
 $('quick-go').onclick = async () => {
@@ -891,6 +953,7 @@ async function start() {
     new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
   go('add');
   if (config) renderConfig();          // show the saved lists straight away
+  syncQueue();                          // send anything saved while offline
   refreshHome();
   try {                                 // then get the latest lists from the sheet
     config = (await api('config')).config;

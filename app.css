@@ -217,6 +217,13 @@ nav .plus { width: 56px; height: 56px; border-radius: 50%; background: linear-gr
 nav .plus.on { outline: 3px solid var(--primary-2); }
 nav .plus svg { width: 30px; height: 30px; display: block; }
 
+/* "⏳ 2 waiting to sync": records saved on this phone while offline */
+/* It sits just above the round + button; the toast moves up while it shows. */
+.sync-badge { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 86px); left: 50%; transform: translateX(-50%); z-index: 15;
+  background: var(--dark-pill); color: #fff; border-radius: 99px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); white-space: nowrap; }
+.sync-badge.err { background: #b42318; }
+body.has-queue .toast { bottom: calc(env(safe-area-inset-bottom) + 124px); }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--dark-pill); color: #fff;
   padding: 11px 16px; border-radius: 14px; display: none; gap: 14px; align-items: center; z-index: 9; font-size: 14px; white-space: nowrap; }
 .toast button { color: #b9a6ff; font-weight: 700; }
