@@ -117,14 +117,14 @@
 
   <!-- ================= REPORT ================= -->
   <section id="screen-report" class="hidden">
-    <div class="page-head"><h1>Report</h1>
-      <label class="month-pick">📅 <select id="rep-month" aria-label="Report month"></select><span class="caret">▾</span></label></div>
+    <div class="page-head"><h1>Report</h1></div>
     <div class="page-body">
       <div class="rep-filters" id="rep-filters">
-        <label class="fpick" data-f="pay">💳 <select id="f-pay" aria-label="Filter by payment method"></select><span class="caret">▾</span></label>
-        <label class="fpick" data-f="cat">🏷️ <select id="f-cat" aria-label="Filter by expense type"></select><span class="caret">▾</span></label>
-        <label class="fpick" data-f="tag">#️⃣ <select id="f-tag" aria-label="Filter by tag"></select><span class="caret">▾</span></label>
-        <label class="fpick" data-f="who">👤 <select id="f-who" aria-label="Filter by person"></select><span class="caret">▾</span></label>
+        <label class="fpick month" data-f="month">📅 <span class="fval"></span><select id="rep-month" aria-label="Report month"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="pay">💳 <span class="fval"></span><select id="f-pay" aria-label="Filter by payment method"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="cat">🏷️ <span class="fval"></span><select id="f-cat" aria-label="Filter by expense type"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="tag">#️⃣ <span class="fval"></span><select id="f-tag" aria-label="Filter by tag"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="who">👤 <span class="fval"></span><select id="f-who" aria-label="Filter by person"></select><span class="caret">▾</span></label>
         <button class="fclear hidden" id="f-clear">✕ Clear</button>
       </div>
       <div class="search-info hidden" id="f-info"></div>

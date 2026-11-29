@@ -613,7 +613,10 @@ $('rep-month').onchange = () => { repMonth = $('rep-month').value; renderReport(
 
 function fillReportPicker() {
   const months = Array.from(new Set([thisMonth(), repMonth].concat(knownMonths))).sort().reverse();
-  $('rep-month').innerHTML = months.map(m => `<option value="${m}"${m === repMonth ? ' selected' : ''}>${monthLabel(m)}</option>`).join('');
+  // Short names ("Nov 2026") so the month and the filters fit on one line.
+  const short = m => new Date(m + '-01T00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+  $('rep-month').innerHTML = months.map(m => `<option value="${m}"${m === repMonth ? ' selected' : ''}>${short(m)}</option>`).join('');
+  pillText($('rep-month'));
 }
 
 // One list of pill buttons. The tinted fill shows each one's share; tap to open its records.
@@ -631,6 +634,12 @@ function groupButtons(el, groups, subLine) {
         <span class="it">${esc(r.item)}<small>${esc(subLine(r))}</small></span><b class="out">−${rm(r.amount)}</b></div>`).join('')}</div>
     </div>`).join('');
   el.querySelectorAll('.grp').forEach(g => g.querySelector('.grp-btn').onclick = () => g.classList.toggle('open'));
+}
+
+// A filter pill shows the chosen option's text; the dropdown itself is invisible on top of it.
+function pillText(sel) {
+  const o = sel.options[sel.selectedIndex];
+  sel.closest('.fpick').querySelector('.fval').textContent = o ? o.text : '';
 }
 
 // ----- Report filters: payment method, expense type, tag, person. They apply to the whole Report. -----
@@ -655,6 +664,7 @@ function fillFilters() {
     if (v && list.indexOf(v) < 0) list = list.concat(v);
     $(id).innerHTML = `<option value="">${all}</option>` + list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(label ? label(n) : n)}</option>`).join('');
     $(id).closest('.fpick').classList.toggle('on', !!v);
+    pillText($(id));
   };
   fill('f-pay', 'All payments', pays, 'pay');
   fill('f-cat', 'All types', cats, 'cat', n => catIcon(n) + ' ' + n);
