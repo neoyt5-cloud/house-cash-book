@@ -463,6 +463,13 @@ function afterChange() {
 // A claimed record carries the tag "#claimed" (kept in the sheet's tags column, so both phones see it).
 const CLAIMED = '#claimed';
 let clCompany = '', clView = 'wait';
+const clOpen = new Set();   // Claimed months the user has opened (stay open while the app is open)
+function claimRow(r) {
+  return `<div class="cl-row${r._pending ? ' pend' : ''}" data-id="${esc(r.id)}">
+    <button class="cl-tick${isClaimed(r) ? ' on' : ''}" aria-label="${isClaimed(r) ? 'Mark as not claimed' : 'Mark as claimed'}">${isClaimed(r) ? '✓' : ''}</button>
+    <div class="mid"><div class="t">${esc(r.item)}</div><div class="s">${shortDate(r.date)} · ${esc(r.payment_method || 'no payment')}${r._error ? ' · <span class="out">⚠️ not synced</span>' : r._pending ? ' · ⏳' : ''}</div></div>
+    <b class="out">${rm(r.amount)}</b></div>`;
+}
 const tagList = r => String(r.tags || '').split(',').map(s => s.trim()).filter(Boolean);
 const isClaimed = r => tagList(r).indexOf(CLAIMED) >= 0;
 function officeCompanies() {
@@ -510,16 +517,27 @@ function renderClaims() {
     .sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at)));
   const months = {};
   shown.forEach(r => (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r));
-  $('cl-list').innerHTML = Object.keys(months).sort().reverse().map(m => `
+  // Claimed: each month is one folded row (month · total · count); tap it to open its records.
+  const fold = clView === 'done';
+  $('cl-list').innerHTML = Object.keys(months).sort().reverse().map(m => fold ? `
+    <div class="cl-fold${clOpen.has(m) ? ' open' : ''}" data-m="${m}">
+      <button class="cl-fold-head"><span class="mid"><b>${monthLabel(m)}</b>
+        <small>${months[m].length} record${months[m].length === 1 ? '' : 's'}</small></span>
+        <b class="in">${rm(sum(months[m]))}</b><span class="chev">›</span></button>
+      <div class="cl-fold-body">
+        <div class="cl-card">${months[m].map(claimRow).join('')}</div>
+        <button class="link" data-all="${m}">Undo all for ${monthLabel(m)}</button>
+      </div></div>` : `
     <div class="cl-month"><h3>${monthLabel(m)} · ${rm(sum(months[m]))}</h3>
-      <button class="link" data-all="${m}">${clView === 'wait' ? 'Mark all claimed' : 'Undo all'}</button></div>
-    <div class="card cl-card">${months[m].map(r => `
-      <div class="cl-row${r._pending ? ' pend' : ''}" data-id="${esc(r.id)}">
-        <button class="cl-tick${isClaimed(r) ? ' on' : ''}" aria-label="${isClaimed(r) ? 'Mark as not claimed' : 'Mark as claimed'}">${isClaimed(r) ? '✓' : ''}</button>
-        <div class="mid"><div class="t">${esc(r.item)}</div><div class="s">${shortDate(r.date)} · ${esc(r.payment_method || 'no payment')}${r._error ? ' · <span class="out">⚠️ not synced</span>' : r._pending ? ' · ⏳' : ''}</div></div>
-        <b class="out">${rm(r.amount)}</b></div>`).join('')}</div>`).join('')
+      <button class="link" data-all="${m}">Mark all claimed</button></div>
+    <div class="card cl-card">${months[m].map(claimRow).join('')}</div>`).join('')
     || `<div class="card empty">${clView === 'wait' ? 'Nothing waiting. All claimed ✓' : 'Nothing claimed yet.'}</div>`;
 
+  $('cl-list').querySelectorAll('.cl-fold-head').forEach(h => h.onclick = () => {
+    const f = h.closest('.cl-fold'), m = f.dataset.m;
+    if (clOpen.has(m)) clOpen.delete(m); else clOpen.add(m);
+    f.classList.toggle('open', clOpen.has(m));
+  });
   const byId = id => allRecords().find(r => String(r.id) === id);
   $('cl-list').querySelectorAll('.cl-row .cl-tick').forEach(b => b.onclick = () => {
     const r = byId(b.closest('.cl-row').dataset.id); if (!r) return;

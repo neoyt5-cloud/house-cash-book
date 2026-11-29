@@ -126,6 +126,17 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
 .cl-row b { font-size: 14px; white-space: nowrap; }
 .cl-tick { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 2px solid var(--primary-2); color: #fff; font-weight: 800; font-size: 14px; }
 .cl-tick.on { background: var(--in); border-color: var(--in); }
+/* Claimed view: one folded card per month; tap the head to open it */
+.cl-fold { background: var(--card); border-radius: 18px; box-shadow: var(--shadow); margin-bottom: 8px; overflow: hidden; }
+.cl-fold-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 14px; text-align: left; }
+.cl-fold-head .mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cl-fold-head .mid b { font-size: 14px; } .cl-fold-head .mid small { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.cl-fold-head > b { font-size: 14px; white-space: nowrap; }
+.cl-fold-head .chev { color: var(--muted); font-size: 18px; transition: transform .2s; }
+.cl-fold.open .cl-fold-head .chev { transform: rotate(90deg); }
+.cl-fold-body { display: none; padding: 0 14px 10px; border-top: 1px solid var(--line); }
+.cl-fold.open .cl-fold-body { display: block; }
+.cl-fold-body .link { display: block; margin: 6px 0 0 auto; font-size: 12px; color: var(--primary); font-weight: 700; }
 .insight-box { margin-top: -8px; margin-bottom: 18px; }
 .insight-box .seg button { font-size: 13px; padding: 8px 4px; }
 .insight-box .label { font-weight: 700; font-size: 14px; margin-bottom: 2px; }
