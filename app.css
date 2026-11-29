@@ -1,14 +1,16 @@
 /* House cash book styles (from the approved preview) */
 :root {
-  --bg: #fff8ef; --card: #ffffff; --text: #22180f; --muted: #9a8b7c; --line: #f5e8d8;
-  --primary: #ff7b1c; --primary-2: #ffc078; --soft: #fff0de;
-  --in: #16a34a; --in-soft: #e8f7ee; --out: #ef4444; --out-soft: #fdecec;
+  /* "D2" (29 Nov 2026): a softer, yellower page than the first cream #fff8ef */
+  --bg: #e9dfc6; --card: #f8f2e2; --text: #22180f; --muted: #8f7f6a; --line: #dccfae;
+  --primary: #ff7b1c; --primary-2: #ffc078; --soft: #efe0bb;
+  --hero: linear-gradient(150deg, #e8862a 0%, #eea53c 55%, #ebc650 100%);
+  --in: #16a34a; --in-soft: #e8f7ee; --out: #b91c1c; --out-soft: #fdecec;   /* Spending: deep red (was #ef4444) */
   --dark-pill: #15131f;
   --shadow: 0 6px 20px rgba(255, 123, 28, .08);
 }
 [data-theme="dark"] {
   --bg: #150f14; --card: #22181f; --text: #eeedf5; --muted: #9592a8; --line: #2a2738;
-  --soft: #3a2030; --in-soft: #16301f; --out-soft: #3a1c1f; --dark-pill: #2a2638;
+  --soft: #3a2030; --in-soft: #16301f; --out: #ef4444; --out-soft: #3a1c1f; --dark-pill: #2a2638;
   --shadow: none;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -26,7 +28,7 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
 .between { justify-content: space-between; }
 
 /* ---------- Mango Sunrise header ---------- */
-.hero { background: linear-gradient(150deg, #ff7b1c 0%, #ffa52e 55%, #ffd23f 100%); color: #fff;
+.hero { background: var(--hero); color: #fff;
   padding: 16px 18px 46px; border-radius: 0 0 0 0; position: relative; overflow: hidden; }
 .hero::after { content: ""; position: absolute; width: 260px; height: 260px; border-radius: 50%;
   background: rgba(255,255,255,.08); right: -90px; top: -110px; }
@@ -159,7 +161,7 @@ button.link { cursor: pointer; }
 
 /* report */
 .donut-box { position: relative; width: 260px; height: 260px; margin: 4px auto 6px;
-  --donut-halo: #f3efeb; --donut-hole: #f3efeb; }
+  --donut-halo: #dccfae; --donut-hole: #e9dfc6; }
 [data-theme="dark"] .donut-box { --donut-halo: #2c2228; --donut-hole: #2c2228; }
 .donut-center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; }
 #donut .seg { cursor: pointer; transform-origin: 60px 60px; transition: transform .2s, opacity .2s; }
@@ -229,7 +231,7 @@ nav .inner { pointer-events: auto; max-width: 440px; width: 100%; background: va
 nav .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--muted); padding: 4px 0; }
 nav .tab svg { width: 22px; height: 22px; }
 nav .tab.on { color: var(--text); font-weight: 700; }
-nav .plus { width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(150deg, #ff7b1c, #ffb02e); color: #fff; font-size: 30px;
+nav .plus { width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(150deg, #e8862a, #eea53c); color: #fff; font-size: 30px;
   display: grid; place-items: center; padding: 0; margin: -34px 8px 0; box-shadow: 0 8px 20px rgba(255,123,28,.45); border: 4px solid var(--bg); flex-shrink: 0; }
 nav .plus.on { outline: 3px solid var(--primary-2); }
 nav .plus svg { width: 30px; height: 30px; display: block; }
