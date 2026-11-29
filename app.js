@@ -657,7 +657,8 @@ function fillFilters() {
   const uniq = f => [...new Set(exp.map(f))];
   const pays = uniq(r => r.payment_method || '(not set)').sort((a, b) => a.localeCompare(b));
   const cats = uniq(r => r.category || 'Others').sort((a, b) => a.localeCompare(b));
-  const tags = [...new Set([].concat(...exp.map(tagList)))].sort();
+  // "#claimed" belongs to Office claims, not to Report: it never makes the tag filter appear.
+  const tags = [...new Set([].concat(...exp.map(tagList)))].filter(t => t !== CLAIMED).sort();
   const who = uniq(r => r.paid_by || '(not set)').sort();
   const fill = (id, all, list, key, label) => {
     const v = repFilter[key];
