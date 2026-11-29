@@ -60,7 +60,7 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
 .month-head { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 4px 8px; padding-left: 10px;
   border-left: 4px solid var(--primary); font-weight: 800; font-size: 15px; }
 .month-head .muted { font-size: 12px; font-weight: 500; }
-.tx-date { font-size: 11px; color: var(--muted); font-weight: 600; padding-top: 10px; margin-bottom: -6px; }
+.tx-date { font-size: 11px; color: var(--muted); font-weight: 600; padding-top: 10px; line-height: 1.4; }
 .tx-date + .tx { border-top: 0; }
 .card > .tx-date:not(:first-child) { border-top: 1px solid var(--line); }
 /* Records: swipe a row right to edit, left to delete */
