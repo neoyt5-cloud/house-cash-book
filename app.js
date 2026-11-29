@@ -110,7 +110,7 @@ async function loadMonth(m) { return monthData(m); }
 // Changes to the same record are merged while they wait, so the sheet gets as few as possible.
 // Changes already on their way (inFlight) are left alone.
 const inFlight = new Set();
-function queueChange(o) {
+function queueChange(o, quiet) {   // quiet: one of many; the caller saves and redraws once at the end
   const id = opId(o), waiting = x => !inFlight.has(x) && opId(x) === id;
   const ob = store.outbox;
   const add = ob.findIndex(x => x.op === 'add' && waiting(x));
@@ -129,9 +129,14 @@ function queueChange(o) {
     if (del >= 0) { ob.splice(del, 1); ob.push({ op: 'update', record: o.record }); }
     else ob.push(o);
   }
+  if (quiet) return;
   saveOutbox();
   afterChange();
   syncSoon();
+}
+function queueChanges(list) {
+  list.forEach(o => queueChange(o, true));
+  saveOutbox(); afterChange(); syncSoon();
 }
 function saveOutbox() { view = null; local.set('outbox', store.outbox); showSyncBadge(); }
 
@@ -441,6 +446,7 @@ function refreshHome() {
   const cur = monthData(thisMonth());
   renderHome(cur);
   renderHomeTotals(cur);
+  renderClaimsPill();
 }
 
 // After any change (here or from a sync): redraw what is on screen.
@@ -449,7 +455,89 @@ function afterChange() {
   refreshHome();
   if (!$('screen-records').classList.contains('hidden')) renderRecords();
   if (!$('screen-report').classList.contains('hidden')) renderReport();
+  if (!$('screen-claims').classList.contains('hidden')) renderClaims();
 }
+
+// ---------- Office claims ----------
+// Office records = "Office (X)" expense types, plus items like "Anthropic (Mestron)".
+// A claimed record carries the tag "#claimed" (kept in the sheet's tags column, so both phones see it).
+const CLAIMED = '#claimed';
+let clCompany = '', clView = 'wait';
+const tagList = r => String(r.tags || '').split(',').map(s => s.trim()).filter(Boolean);
+const isClaimed = r => tagList(r).indexOf(CLAIMED) >= 0;
+function officeCompanies() {
+  return names(config && config.categories).map(n => (n.match(/^Office \((.+)\)$/) || [])[1]).filter(Boolean);
+}
+function companyOf(r, cos) {
+  if (r.type !== 'expense') return '';
+  const c = (String(r.category).match(/^Office \((.+)\)$/) || [])[1];
+  if (c) return c;
+  return cos.find(x => String(r.item).toLowerCase().includes('(' + x.toLowerCase() + ')')) || '';
+}
+function officeRecords() {
+  const cos = officeCompanies(), out = {};
+  allRecords().forEach(r => { const c = companyOf(r, cos); if (c) (out[c] = out[c] || []).push(r); });
+  return out;
+}
+function setClaimed(list, on) {
+  const ops = list.filter(r => isClaimed(r) !== on).map(r => {
+    const tags = on ? tagList(r).concat(CLAIMED) : tagList(r).filter(t => t !== CLAIMED);
+    return { op: 'update', record: cleanRecord(Object.assign({}, r, { tags: tags.join(', ') })) };
+  });
+  if (ops.length) queueChanges(ops);
+  return ops.length;
+}
+function renderClaimsPill() {
+  const by = officeRecords(), all = [].concat(...Object.values(by));
+  $('claims-pill').classList.toggle('hidden', !all.length);
+  const wait = all.filter(r => !isClaimed(r)).reduce((s, r) => s + Number(r.amount), 0);
+  $('claims-sum').textContent = wait ? rm(wait) + ' waiting ›' : 'all claimed ✓';
+}
+function renderClaims() {
+  const by = officeRecords();
+  const cos = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
+  if (cos.indexOf(clCompany) < 0) clCompany = cos[0] || '';
+  $('cl-co').innerHTML = cos.map(c => `<button data-c="${esc(c)}" class="${c === clCompany ? 'on' : ''}">${esc(c)}</button>`).join('');
+  $('cl-co').classList.toggle('hidden', cos.length < 2);
+  const recs = by[clCompany] || [];
+  const sum = l => l.reduce((s, r) => s + Number(r.amount), 0);
+  const wait = recs.filter(r => !isClaimed(r)), done = recs.filter(isClaimed);
+  $('cl-wait').textContent = rm(sum(wait)); $('cl-wait-n').textContent = wait.length + ' record' + (wait.length === 1 ? '' : 's');
+  $('cl-done').textContent = rm(sum(done)); $('cl-done-n').textContent = done.length + ' record' + (done.length === 1 ? '' : 's');
+  document.querySelectorAll('#cl-view button').forEach(b => b.classList.toggle('on', b.dataset.v === clView));
+
+  const shown = (clView === 'wait' ? wait : done)
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at)));
+  const months = {};
+  shown.forEach(r => (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r));
+  $('cl-list').innerHTML = Object.keys(months).sort().reverse().map(m => `
+    <div class="cl-month"><h3>${monthLabel(m)} · ${rm(sum(months[m]))}</h3>
+      <button class="link" data-all="${m}">${clView === 'wait' ? 'Mark all claimed' : 'Undo all'}</button></div>
+    <div class="card cl-card">${months[m].map(r => `
+      <div class="cl-row${r._pending ? ' pend' : ''}" data-id="${esc(r.id)}">
+        <button class="cl-tick${isClaimed(r) ? ' on' : ''}" aria-label="${isClaimed(r) ? 'Mark as not claimed' : 'Mark as claimed'}">${isClaimed(r) ? '✓' : ''}</button>
+        <div class="mid"><div class="t">${esc(r.item)}</div><div class="s">${shortDate(r.date)} · ${esc(r.payment_method || 'no payment')}${r._error ? ' · <span class="out">⚠️ not synced</span>' : r._pending ? ' · ⏳' : ''}</div></div>
+        <b class="out">${rm(r.amount)}</b></div>`).join('')}</div>`).join('')
+    || `<div class="card empty">${clView === 'wait' ? 'Nothing waiting. All claimed ✓' : 'Nothing claimed yet.'}</div>`;
+
+  const byId = id => allRecords().find(r => String(r.id) === id);
+  $('cl-list').querySelectorAll('.cl-row .cl-tick').forEach(b => b.onclick = () => {
+    const r = byId(b.closest('.cl-row').dataset.id); if (!r) return;
+    const on = !isClaimed(r);
+    setClaimed([r], on);
+    toast((on ? 'Claimed: ' : 'Not claimed: ') + r.item, () => setClaimed([byId(r.id)], !on));
+  });
+  $('cl-list').querySelectorAll('[data-all]').forEach(b => b.onclick = () => {
+    const list = months[b.dataset.all].map(r => byId(String(r.id))).filter(Boolean);
+    const on = clView === 'wait';
+    const n = setClaimed(list, on);
+    toast(`${on ? 'Marked' : 'Unmarked'} ${n} record${n === 1 ? '' : 's'} · ${monthLabel(b.dataset.all)}`,
+      () => setClaimed(list.map(r => byId(String(r.id))).filter(Boolean), !on));
+  });
+}
+$('cl-co').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { clCompany = b.dataset.c; renderClaims(); } };
+$('cl-view').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { clView = b.dataset.v; renderClaims(); } };
+$('claims-pill').onclick = () => go('claims');
 
 // ---------- AI insight (Home) ----------
 // This month (so far) · Last month · This year (so far). The sheet keeps each review,
@@ -545,6 +633,86 @@ function groupButtons(el, groups, subLine) {
   el.querySelectorAll('.grp').forEach(g => g.querySelector('.grp-btn').onclick = () => g.classList.toggle('open'));
 }
 
+// ----- Report filters: payment method, expense type, tag, person. They apply to the whole Report. -----
+const repFilter = { pay: '', cat: '', tag: '', who: '' };
+const filterOn = () => Object.values(repFilter).some(Boolean);
+function passFilter(r) {
+  if (repFilter.pay && (r.payment_method || '(not set)') !== repFilter.pay) return false;
+  if (repFilter.cat && (r.category || 'Others') !== repFilter.cat) return false;
+  if (repFilter.tag && tagList(r).indexOf(repFilter.tag) < 0) return false;
+  if (repFilter.who && (r.paid_by || '(not set)') !== repFilter.who) return false;
+  return true;
+}
+function fillFilters() {
+  const exp = allRecords().filter(r => r.type === 'expense');
+  const uniq = f => [...new Set(exp.map(f))];
+  const pays = uniq(r => r.payment_method || '(not set)').sort((a, b) => a.localeCompare(b));
+  const cats = uniq(r => r.category || 'Others').sort((a, b) => a.localeCompare(b));
+  const tags = [...new Set([].concat(...exp.map(tagList)))].sort();
+  const who = uniq(r => r.paid_by || '(not set)').sort();
+  const fill = (id, all, list, key, label) => {
+    const v = repFilter[key];
+    if (v && list.indexOf(v) < 0) list = list.concat(v);
+    $(id).innerHTML = `<option value="">${all}</option>` + list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(label ? label(n) : n)}</option>`).join('');
+    $(id).closest('.fpick').classList.toggle('on', !!v);
+  };
+  fill('f-pay', 'All payments', pays, 'pay');
+  fill('f-cat', 'All types', cats, 'cat', n => catIcon(n) + ' ' + n);
+  fill('f-tag', 'All tags', tags, 'tag');
+  fill('f-who', 'Everyone', who, 'who');
+  // Only offer tags and people when there is something to choose.
+  $('f-tag').closest('.fpick').classList.toggle('hidden', !tags.length && !repFilter.tag);
+  $('f-who').closest('.fpick').classList.toggle('hidden', who.length < 2 && !repFilter.who);
+  $('f-clear').classList.toggle('hidden', !filterOn());
+}
+['pay', 'cat', 'tag', 'who'].forEach(k => $('f-' + k).onchange = () => { repFilter[k] = $('f-' + k).value; renderReport(); });
+$('f-clear').onclick = () => { Object.keys(repFilter).forEach(k => repFilter[k] = ''); renderReport(); };
+
+// ----- Monthly Trend: spending of the 12 months up to the selected one (fewer if the history is shorter) -----
+const shortRM = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(Math.round(n));
+function renderTrend() {
+  const byMonth = {};
+  allRecords().forEach(r => {
+    if (r.type !== 'expense' || !passFilter(r)) return;
+    const m = String(r.date).slice(0, 7);
+    byMonth[m] = (byMonth[m] || 0) + Number(r.amount);
+  });
+  const first = Object.keys(byMonth).sort()[0] || repMonth;
+  // Normally the latest 12 months (the chart stays put while you tap around); an older month moves the window back.
+  let end = thisMonth();
+  for (let k = 0; k < 11; k++) end = prevMonth(end);
+  end = repMonth < end ? repMonth : thisMonth();
+  if (repMonth > end) end = repMonth;
+  const months = [];
+  for (let m = end; months.length < 12 && m >= first; m = prevMonth(m)) months.unshift(m);
+  const vals = months.map(m => byMonth[m] || 0);
+  const max = Math.max(...vals, 1);
+  // The average uses finished months only (the current month is still running).
+  const done = months.filter(m => m !== thisMonth());
+  const avg = done.length ? done.reduce((s, m) => s + (byMonth[m] || 0), 0) / done.length : 0;
+
+  const bars = months.map((m, i) => {
+    const d = new Date(m + '-01T00:00');
+    const mon = d.toLocaleDateString('en-GB', { month: 'short' });
+    const yr = d.getMonth() === 0 || i === 0 ? `<i>'${String(d.getFullYear()).slice(2)}</i>` : '';
+    return `<button class="tbar${m === repMonth ? ' on' : ''}" data-m="${m}" title="${monthLabel(m)}: ${rm(vals[i])}">
+      <span class="tval">${vals[i] ? shortRM(vals[i]) : ''}</span>
+      <span class="tcol"><span style="height:${(vals[i] / max * 100).toFixed(1)}%"></span></span>
+      <span class="tmon">${mon}${yr}</span></button>`;
+  }).join('');
+  const avgLine = avg ? `<div class="tavg" style="bottom:calc(${(avg / max * 100).toFixed(1)} * var(--th) / 100 + var(--tb))"><span>avg</span></div>` : '';
+  $('trend').innerHTML = avgLine + bars;
+  $('trend').querySelectorAll('.tbar').forEach(b => b.onclick = () => { repMonth = b.dataset.m; renderReport(); });
+
+  const cur = byMonth[repMonth] || 0;
+  let note = avg ? `Avg RM ${Math.round(avg).toLocaleString('en-MY')}` : '';
+  if (avg && cur && done.length >= 2) {   // the selected month vs the average
+    const p = Math.round((cur - avg) / avg * 100);
+    note += ` · <span class="${p > 0 ? 'out' : 'in'}" title="${monthLabel(repMonth)} vs the average">${p > 0 ? '▲' : '▼'}${Math.abs(p)}%</span>`;
+  }
+  $('trend-note').innerHTML = note;
+}
+
 async function renderReport() {
   const token = ++reportToken;
   fillReportPicker();
@@ -558,8 +726,15 @@ async function renderReport() {
   if (token !== reportToken) return;
   fillReportPicker();
 
-  const exp = list.records.filter(r => r.type === 'expense');
+  fillFilters();
+  const exp = list.records.filter(r => r.type === 'expense' && passFilter(r));
   const out = exp.reduce((s, r) => s + Number(r.amount), 0);
+  if (filterOn()) {
+    const all = list.records.filter(r => r.type === 'expense').reduce((s, r) => s + Number(r.amount), 0);
+    $('f-info').innerHTML = `Filtered · ${exp.length} record${exp.length === 1 ? '' : 's'} · ${rm(out)}` +
+      (all ? ` = <b>${(out / all * 100).toFixed(1)}%</b> of all spending in ${monthLabel(repMonth)}` : '');
+  }
+  $('f-info').classList.toggle('hidden', !filterOn());
   const newestFirst = (a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at));
   const catOf = r => r.category || 'Others';
 
@@ -567,7 +742,7 @@ async function renderReport() {
   exp.forEach(r => byCat[catOf(r)] = (byCat[catOf(r)] || 0) + Number(r.amount));
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   const lastMonth = {};
-  prev.records.filter(r => r.type === 'expense').forEach(r => lastMonth[catOf(r)] = (lastMonth[catOf(r)] || 0) + Number(r.amount));
+  prev.records.filter(r => r.type === 'expense' && passFilter(r)).forEach(r => lastMonth[catOf(r)] = (lastMonth[catOf(r)] || 0) + Number(r.amount));
 
   // ----- donut: solid ring, segments touch, grey halo and grey centre disc -----
   const ring = cats.slice(0, 6);
@@ -616,6 +791,8 @@ async function renderReport() {
     window.donutClickBound = true;
     document.addEventListener('click', e => { if (!e.target.closest('.donut-box') && window.donutUnfocus) window.donutUnfocus(); });
   }
+
+  renderTrend();
 
   // ----- All Spending: one button per expense type, with ▲▼ vs the month before -----
   $('all-total').innerHTML = `Total <b style="color:var(--text)">${rm(out)}</b>`;
@@ -1028,10 +1205,11 @@ $('rm-delete').onclick = async () => {
 // ---------- Navigation ----------
 function go(screen) {
   document.querySelectorAll('nav [data-screen]').forEach(x => x.classList.toggle('on', x.dataset.screen === screen));
-  ['add', 'home', 'report', 'records', 'settings'].forEach(s => $('screen-' + s).classList.toggle('hidden', s !== screen));
+  ['add', 'home', 'report', 'records', 'settings', 'claims'].forEach(s => $('screen-' + s).classList.toggle('hidden', s !== screen));
   window.scrollTo(0, 0);
   if (screen === 'records') renderRecords();
   if (screen === 'report') renderReport();
+  if (screen === 'claims') renderClaims();
 }
 $('nav').onclick = e => { const b = e.target.closest('[data-screen]'); if (b) go(b.dataset.screen); };
 document.querySelectorAll('[data-goto]').forEach(el => el.onclick = () => go(el.dataset.goto));

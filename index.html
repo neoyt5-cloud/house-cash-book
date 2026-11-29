@@ -101,6 +101,7 @@
         <div><div class="lbl">This week</div><b class="out" id="p-week"></b></div>
         <div><div class="lbl">This month</div><b class="out" id="p-month"></b></div>
       </div>
+      <button class="claims-pill hidden" id="claims-pill"><span>💼 Office claims</span><span class="go" id="claims-sum"></span></button>
       <button class="insight-pill" id="insight-pill"><span>✨ Your insight is ready</span><span class="go" id="insight-go">View ›</span></button>
       <div class="card insight-box hidden" id="insight-box">
         <div class="seg" id="ins-seg">
@@ -119,6 +120,14 @@
     <div class="page-head"><h1>Report</h1>
       <label class="month-pick">📅 <select id="rep-month" aria-label="Report month"></select><span class="caret">▾</span></label></div>
     <div class="page-body">
+      <div class="rep-filters" id="rep-filters">
+        <label class="fpick" data-f="pay">💳 <select id="f-pay" aria-label="Filter by payment method"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="cat">🏷️ <select id="f-cat" aria-label="Filter by expense type"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="tag">#️⃣ <select id="f-tag" aria-label="Filter by tag"></select><span class="caret">▾</span></label>
+        <label class="fpick" data-f="who">👤 <select id="f-who" aria-label="Filter by person"></select><span class="caret">▾</span></label>
+        <button class="fclear hidden" id="f-clear">✕ Clear</button>
+      </div>
+      <div class="search-info hidden" id="f-info"></div>
       <div class="card">
         <div class="sec-head" style="margin-top:0"><h2>Spending Report</h2></div>
         <div class="donut-box">
@@ -126,6 +135,11 @@
           <div class="donut-center"><div><div class="muted">Total Spending</div><b id="donut-total"></b></div></div>
           <div class="donut-tip" id="donut-tip"></div>
         </div>
+      </div>
+      <div class="card">
+        <div class="sec-head" style="margin-top:0"><h2>Monthly Trend</h2><span class="muted" id="trend-note"></span></div>
+        <div class="trend" id="trend"></div>
+        <div class="muted trend-help">Spending per month · tap a bar to open that month</div>
       </div>
       <div class="sec-head"><h2>All Spending</h2><span class="muted" id="all-total"></span></div>
       <div class="grp-list" id="cat-list"></div>
@@ -145,6 +159,21 @@
       <div class="swipe-hint" id="swipe-hint">👉 Swipe a record right to edit · 👈 left to delete</div>
       <div class="search-info hidden" id="search-info"></div>
       <div id="records"></div>
+    </div>
+  </section>
+
+  <!-- ================= OFFICE CLAIMS (opened from Home) ================= -->
+  <section id="screen-claims" class="hidden">
+    <div class="page-head"><h1><button class="back" data-goto="home" aria-label="Back to Home">‹</button> Office claims</h1></div>
+    <div class="page-body">
+      <div class="seg" id="cl-co"></div>
+      <div class="card cl-sum">
+        <div><div class="lbl">Waiting</div><b class="out" id="cl-wait"></b><small class="muted" id="cl-wait-n"></small></div>
+        <div><div class="lbl">Claimed</div><b class="in" id="cl-done"></b><small class="muted" id="cl-done-n"></small></div>
+      </div>
+      <div class="seg" id="cl-view"><button data-v="wait" class="on">Waiting</button><button data-v="done">Claimed</button></div>
+      <div id="cl-list"></div>
+      <div class="muted" style="font-size:11px;margin:6px 4px 14px">Tap ○ to mark a record as claimed (tap ✓ again to undo). Office records are the "Office (…)" expense types, plus items with the company in brackets, e.g. "Anthropic (Mestron)".</div>
     </div>
   </section>
 
