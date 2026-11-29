@@ -667,13 +667,12 @@ function fillFilters() {
     pillText($(id));
   };
   fill('f-pay', 'All payments', pays, 'pay');
-  fill('f-cat', 'All types', cats, 'cat', n => catIcon(n) + ' ' + n);
+  fill('f-cat', 'All types', cats, 'cat');
   fill('f-tag', 'All tags', tags, 'tag');
   fill('f-who', 'Everyone', who, 'who');
   // Only offer tags and people when there is something to choose.
   $('f-tag').closest('.fpick').classList.toggle('hidden', !tags.length && !repFilter.tag);
   $('f-who').closest('.fpick').classList.toggle('hidden', who.length < 2 && !repFilter.who);
-  $('f-clear').classList.toggle('hidden', !filterOn());
 }
 ['pay', 'cat', 'tag', 'who'].forEach(k => $('f-' + k).onchange = () => { repFilter[k] = $('f-' + k).value; renderReport(); });
 $('f-clear').onclick = () => { Object.keys(repFilter).forEach(k => repFilter[k] = ''); renderReport(); };
@@ -741,7 +740,7 @@ async function renderReport() {
   const out = exp.reduce((s, r) => s + Number(r.amount), 0);
   if (filterOn()) {
     const all = list.records.filter(r => r.type === 'expense').reduce((s, r) => s + Number(r.amount), 0);
-    $('f-info').innerHTML = `Filtered · ${exp.length} record${exp.length === 1 ? '' : 's'} · ${rm(out)}` +
+    $('f-info-text').innerHTML = `Filtered · ${exp.length} record${exp.length === 1 ? '' : 's'} · ${rm(out)}` +
       (all ? ` = <b>${(out / all * 100).toFixed(1)}%</b> of all spending in ${monthLabel(repMonth)}` : '');
   }
   $('f-info').classList.toggle('hidden', !filterOn());

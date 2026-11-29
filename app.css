@@ -214,22 +214,24 @@ button.link { cursor: pointer; }
 /* expandable group buttons (All Spending, By Payment Method) */
 .grp-list { display: flex; flex-direction: column; gap: 8px; }
 
-/* Report filters: a row of small pill dropdowns; a chosen one turns orange */
-.rep-filters { display: flex; gap: 4px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
-.rep-filters::-webkit-scrollbar { display: none; }
-.fpick { position: relative; flex: none; display: flex; align-items: center; gap: 2px; background: var(--card); box-shadow: var(--shadow);
-  border-radius: 99px; padding: 6px 7px; font-size: 11.5px; }
-/* The pill shows the chosen text (.fval); the real dropdown lies invisibly on top, so the pill is only as wide as its text. */
-.fpick .fval { font-size: 11.5px; font-weight: 600; color: var(--text); padding-right: 11px; white-space: nowrap;
-  max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+/* Report filters: one row of equal pill dropdowns spanning the same width as the cards; a chosen one turns orange */
+.rep-filters { display: flex; gap: 6px; padding: 0 0 12px; }
+/* flex 1 1 auto: each pill starts at its text width, then the row is stretched to exactly the card width */
+.fpick { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 2px;
+  background: var(--card); box-shadow: var(--shadow); border-radius: 99px; padding: 8px 15px 8px 7px; font-size: 12px; }
+/* The pill shows the chosen text (.fval); the real dropdown lies invisibly on top of the whole pill. */
+.fpick .fval { font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; }
 .fpick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; appearance: none; -webkit-appearance: none;
   border: 0; font-size: 16px; cursor: pointer; }
 .fpick.on .fval { color: #fff; }
 .fpick .caret { position: absolute; right: 7px; pointer-events: none; color: var(--primary); font-size: 10px; }
 .fpick.on { background: var(--primary); } .fpick.on .caret { color: #fff; }
 .fpick.month .fval { font-weight: 700; }   /* the month stays a normal (white) pill: it is not a filter */
-.fclear { flex: none; font-size: 12px; font-weight: 700; color: var(--out); padding: 6px 8px; }
-#f-info { margin: 0 0 12px; }
+#f-info { margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+#f-info.hidden { display: none; }
+#f-info > span { flex: 1; min-width: 0; }
+.fclear { flex: none; font-size: 12px; font-weight: 800; color: var(--out); background: var(--card); border-radius: 99px; padding: 5px 10px; }
 
 /* Monthly Trend: one bar per month, the selected month in orange, a dashed average line */
 .trend { --th: 110px; --tb: 28px; position: relative; display: flex; align-items: flex-end; gap: 4px; padding-top: 4px; }

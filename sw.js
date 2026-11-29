@@ -4,7 +4,7 @@
  * and falls back to the saved copy when offline.
  * Calls to the Google Sheet are never cached.
  */
-const CACHE = 'hcb-v13';
+const CACHE = 'hcb-v14';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
