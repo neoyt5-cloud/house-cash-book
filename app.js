@@ -660,14 +660,13 @@ function pillText(sel) {
   sel.closest('.fpick').querySelector('.fval').textContent = o ? o.text : '';
 }
 
-// ----- Report filters: payment method, expense type, tag, person. They apply to the whole Report. -----
-const repFilter = { pay: '', cat: '', tag: '', who: '' };
+// ----- Report filters: payment method, expense type, tag. They apply to the whole Report. -----
+const repFilter = { pay: '', cat: '', tag: '' };
 const filterOn = () => Object.values(repFilter).some(Boolean);
 function passFilter(r) {
   if (repFilter.pay && (r.payment_method || '(not set)') !== repFilter.pay) return false;
   if (repFilter.cat && (r.category || 'Others') !== repFilter.cat) return false;
   if (repFilter.tag && tagList(r).indexOf(repFilter.tag) < 0) return false;
-  if (repFilter.who && (r.paid_by || '(not set)') !== repFilter.who) return false;
   return true;
 }
 function fillFilters() {
@@ -677,7 +676,6 @@ function fillFilters() {
   const cats = uniq(r => r.category || 'Others').sort((a, b) => a.localeCompare(b));
   // "#claimed" belongs to Office claims, not to Report: it never makes the tag filter appear.
   const tags = [...new Set([].concat(...exp.map(tagList)))].filter(t => t !== CLAIMED).sort();
-  const who = uniq(r => r.paid_by || '(not set)').sort();
   const fill = (id, all, list, key, label) => {
     const v = repFilter[key];
     if (v && list.indexOf(v) < 0) list = list.concat(v);
@@ -688,12 +686,10 @@ function fillFilters() {
   fill('f-pay', 'All payments', pays, 'pay');
   fill('f-cat', 'All types', cats, 'cat');
   fill('f-tag', 'All tags', tags, 'tag');
-  fill('f-who', 'Everyone', who, 'who');
-  // Only offer tags and people when there is something to choose.
+  // Only offer tags when there is something to choose.
   $('f-tag').closest('.fpick').classList.toggle('hidden', !tags.length && !repFilter.tag);
-  $('f-who').closest('.fpick').classList.toggle('hidden', who.length < 2 && !repFilter.who);
 }
-['pay', 'cat', 'tag', 'who'].forEach(k => $('f-' + k).onchange = () => { repFilter[k] = $('f-' + k).value; renderReport(); });
+['pay', 'cat', 'tag'].forEach(k => $('f-' + k).onchange = () => { repFilter[k] = $('f-' + k).value; renderReport(); });
 $('f-clear').onclick = () => { Object.keys(repFilter).forEach(k => repFilter[k] = ''); renderReport(); };
 
 // ----- Monthly Trend: spending of the 12 months up to the selected one (fewer if the history is shorter) -----
