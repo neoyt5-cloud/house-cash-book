@@ -926,6 +926,7 @@ function openEditor(r) {
     ? '<button data-type="opening">Open Balance</button>'
     : '<button data-type="expense">Spending</button><button data-type="cash_in">Cash In</button>';
   $('e-seg').classList.toggle('single', r.type === 'opening');
+  $('e-copy').classList.toggle('hidden', r.type === 'opening');
   editForm.fill(r);
   $('emodal').classList.remove('hidden');
 }
@@ -939,6 +940,18 @@ $('e-save').onclick = () => {
   closeEditor();
   queueChange({ op: 'update', record: rec });
   toast('Saved changes to ' + rec.item);
+};
+
+// Copy: opens Add with the same item, amount, payment and type, dated today. Nothing is saved until Save.
+$('e-copy').onclick = () => {
+  if (!editing) return;
+  const r = editing;
+  closeEditor();
+  go('add');
+  addForm.fill({ type: r.type, date: today(), item: r.item, amount: r.amount,
+    payment_method: r.payment_method, category: r.category });
+  flash();
+  toast('Copied ' + r.item + ' · check it and press Save');
 };
 
 // Asks first, then deletes. Undo puts the same record back. Returns true if deleted.
