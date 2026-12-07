@@ -6,7 +6,7 @@
  * GitHub Pages lets browsers keep files for 10 minutes; 'no-cache' / 'reload' skip that,
  * so a new index.html never runs with an old app.js.
  */
-const CACHE = 'hcb-v20';
+const CACHE = 'hcb-v21';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

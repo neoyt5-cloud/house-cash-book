@@ -84,6 +84,39 @@ function allRecords() {
 }
 const hasData = () => store.server !== null || store.outbox.length > 0;
 
+// A record's time of day ("14:30"): the time typed on the record, or else the phone's
+// local time when it was entered (older records, the 6am recurring items).
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+const goodTime = t => /^\d{2}:\d{2}$/.test(String(t || ''));
+function timeOf(r) {
+  if (goodTime(r.time)) return r.time;
+  const d = new Date(r.created_at || '');
+  return isNaN(d) ? '' : d.toTimeString().slice(0, 5);
+}
+// The Time box is two pickers (hour 00–23, minute 00–59), so it is always 24-hour on every phone.
+// "--" in either one means no time.
+const pad2 = n => String(n).padStart(2, '0');
+['c-', 'e-'].forEach(p => {
+  const opts = n => '<option value="">--</option>' + Array.from({ length: n }, (_, i) => `<option>${pad2(i)}</option>`).join('');
+  $(p + 'time-h').innerHTML = opts(24);
+  $(p + 'time-m').innerHTML = opts(60);
+});
+function getTime(p) {
+  const h = $(p + 'time-h').value, m = $(p + 'time-m').value;
+  return h && m ? h + ':' + m : h ? h + ':00' : '';
+}
+function setTime(p, t) {
+  const ok = goodTime(t);
+  $(p + 'time-h').value = ok ? t.slice(0, 2) : '';
+  $(p + 'time-m').value = ok ? t.slice(3, 5) : '';
+}
+
+// Oldest first: by date, then by time, then by when it was entered.
+function dayOrder(a, b) {
+  return String(a.date).localeCompare(String(b.date)) || timeOf(a).localeCompare(timeOf(b)) ||
+    String(a.created_at || '').localeCompare(String(b.created_at || ''));
+}
+
 // One month, worked out on the phone (the same sums the sheet's "list" used to do).
 function monthData(m) {
   const all = allRecords();
@@ -95,7 +128,7 @@ function monthData(m) {
     if (k < m) openBalance += sign(r);
     else if (k === m) records.push(r);
   });
-  records.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  records.sort(dayOrder);
   records.forEach(r => {
     const a = Number(r.amount) || 0;
     if (r.type === 'expense') spending += a; else if (r.type === 'opening') openingIn += a; else cashIn += a;
@@ -275,6 +308,8 @@ function makeForm(p) {
     fill(r) {
       f.setType(r.type || 'expense');
       $(p + 'date').value = r.date || today();
+      // Add starts at the time now; the editor shows the record's own time (empty on older records).
+      setTime(p, goodTime(r.time) ? r.time : p === 'c-' ? nowTime() : '');
       $(p + 'item').value = r.item || '';
       $(p + 'amount').value = r.amount ? Number(r.amount).toFixed(2) : '';
       fillSelect($(p + 'pay'), payNames(), r.payment_method || '', true);
@@ -290,7 +325,7 @@ function makeForm(p) {
       if (!item) { alert('Please type the item.'); $(p + 'item').focus(); return null; }
       if (!(amount > 0)) { alert('Please type the amount.'); $(p + 'amount').focus(); return null; }
       if (f.type === 'expense' && !category) { alert('Please choose the expense type.'); return null; }
-      return { type: f.type, date, item, amount, payment_method: $(p + 'pay').value, category };
+      return { type: f.type, date, time: getTime(p), item, amount, payment_method: $(p + 'pay').value, category };
     }
   };
   $(p + 'seg').onclick = e => {
@@ -314,6 +349,7 @@ $('c-save').onclick = () => {
   local.set('lastPay', r.payment_method);
   // Item and Amount clear; Date, Payment and the expense type stay.
   $('c-item').value = ''; $('c-amount').value = ''; $('quick').value = '';
+  setTime('c-', nowTime());
   toast(`Saved ${r.item} · ${r.type === 'expense' ? '−' : '+'}${rm(r.amount)}` +
     (navigator.onLine ? '' : ' · will sync when online'), () => {
     queueChange({ op: 'delete', id: r.id });
@@ -394,7 +430,7 @@ function txRow(r) {
   const c = r.type === 'expense' ? catColor(r.category) : (r.type === 'cash_in' ? '#16a34a' : '#ff7b1c');
   const icon = r.type === 'expense' ? catIcon(r.category) : ICONS[r.type];
   const kind = r.type === 'opening' ? 'Open Balance' : r.type === 'cash_in' ? 'Cash In' : esc(r.category);
-  const sub = kind + ' · ' + (r.payment_method ? esc(r.payment_method) : '<span class="out">no payment</span>') +
+  const sub = (goodTime(r.time) ? r.time + ' · ' : '') + kind + ' · ' + (r.payment_method ? esc(r.payment_method) : '<span class="out">no payment</span>') +
     (r.recurring_id ? ' · 🔁' : '') +
     (r._error ? ' · <span class="out">⚠️ not synced</span>' : r._pending ? ' · ⏳' : '');
   return `<div class="tx" data-id="${esc(r.id)}"><div class="ic" style="background:${SOFT(c)}">${icon}</div>
@@ -514,7 +550,7 @@ function renderClaims() {
   document.querySelectorAll('#cl-view button').forEach(b => b.classList.toggle('on', b.dataset.v === clView));
 
   const shown = (clView === 'wait' ? wait : done)
-    .sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at)));
+    .sort((a, b) => dayOrder(b, a));
   const months = {};
   shown.forEach(r => (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r));
   // Claimed: each month is one folded row (month · total · count); tap it to open its records.
@@ -759,7 +795,7 @@ async function renderReport() {
       (all ? ` = <b>${(out / all * 100).toFixed(1)}%</b> of all spending in ${monthLabel(repMonth)}` : '');
   }
   $('f-info').classList.toggle('hidden', !filterOn());
-  const newestFirst = (a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at));
+  const newestFirst = (a, b) => dayOrder(b, a);
   const catOf = r => r.category || 'Others';
 
   const byCat = {};
@@ -1285,6 +1321,7 @@ function renderConfig() {
   renderPresets();
   // Refresh the dropdowns but keep whatever is already typed or chosen.
   if (!$('c-date').value) $('c-date').value = today();
+  if (!getTime('c-')) setTime('c-', nowTime());
   fillSelect($('c-pay'), payNames(), $('c-pay').value || local.get('lastPay', ''), true);
   fillSelect($('c-cat'), catNames(), $('c-cat').value, true);
   fillSelect($('me'), memberNames(), local.get('me', ''));

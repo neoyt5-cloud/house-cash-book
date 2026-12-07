@@ -166,6 +166,14 @@ input:focus, select:focus { outline: 2px solid var(--primary-2); border-color: t
 .lazy { padding: 14px; }
 .lazy h2 { font-size: 15px; margin: 0 0 10px; }
 .field { margin-bottom: 10px; }
+.field-row { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; }
+.field-row .field { min-width: 0; }
+/* 24-hour time: an hour and a minute picker that look like one box */
+.time24 { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 0 4px; }
+.time24:focus-within { outline: 2px solid var(--primary-2); border-color: transparent; }
+.time24 select { border: 0; background: none; padding: 11px 2px; text-align: center; text-align-last: center;
+  -webkit-appearance: none; appearance: none; outline: none; flex: 1; min-width: 0; }
+.time24 b { color: var(--muted); }
 .field label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px 4px; font-weight: 600; }
 .btn { background: var(--primary); color: #fff; padding: 13px; border-radius: 14px; font-weight: 700; width: 100%;
   box-shadow: 0 6px 16px rgba(255,123,28,.35); }

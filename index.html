@@ -56,7 +56,8 @@
               <button class="on exp" data-type="expense">Spending</button>
               <button data-type="cash_in">Cash In</button>
             </div>
-            <div class="field"><label>Date</label><input id="c-date" type="date"></div>
+            <div class="field-row"><div class="field"><label>Date</label><input id="c-date" type="date"></div>
+              <div class="field"><label>Time</label><div class="time24"><select id="c-time-h" aria-label="Hour"></select><b>:</b><select id="c-time-m" aria-label="Minute"></select></div></div></div>
             <div class="field"><label>Item</label><input id="c-item" placeholder="e.g. Aeon, Hotpot, 麦苗"></div>
             <div class="field"><label>Amount (RM)</label><input id="c-amount" inputmode="decimal" placeholder="0.00"></div>
             <div class="field"><label>Payment method</label><select id="c-pay"></select></div>
@@ -206,7 +207,8 @@
   <div class="modal-card">
     <h2>Edit record</h2>
     <div class="seg" id="e-seg"></div>
-    <div class="field"><label>Date</label><input id="e-date" type="date"></div>
+    <div class="field-row"><div class="field"><label>Date</label><input id="e-date" type="date"></div>
+      <div class="field"><label>Time</label><div class="time24"><select id="e-time-h" aria-label="Hour"></select><b>:</b><select id="e-time-m" aria-label="Minute"></select></div></div></div>
     <div class="field"><label>Item</label><input id="e-item"></div>
     <div class="field"><label>Amount (RM)</label><input id="e-amount" inputmode="decimal"></div>
     <div class="field"><label>Payment method</label><select id="e-pay"></select></div>
