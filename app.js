@@ -294,6 +294,40 @@ $('toast-undo').onclick = async () => {
   if (fn) { try { await fn(); } catch (e) { toast('Undo failed: ' + e.message); } }
 };
 
+// ---------- amount boxes ----------
+// A Chinese keyboard can type a dot that only looks like "." (60。90). parseFloat stops there and drops the sen.
+const DOTS = '\u3002\uff0e\uff61\u00b7\u066b';
+// { amount } when the text is clear, or { error } to show under the box. Never guesses and never rounds.
+function readAmount(text) {
+  const s = String(text).trim().replace(new RegExp('[' + DOTS + ']', 'g'), '.').replace(/,/g, '');
+  if (!s) return { error: 'Please type the amount.' };
+  if (/^\d*\.\d{3,}$/.test(s)) return { error: 'Use only 2 numbers after the dot, like 12.35.' };
+  if (!/^(\d+\.?\d{0,2}|\.\d{1,2})$/.test(s)) return { error: 'Please check the amount. Type it like 60.90.' };
+  const amount = Math.round(parseFloat(s) * 100) / 100;
+  return amount > 0 ? { amount } : { error: 'Please type an amount more than 0.' };
+}
+function showAmountError(id, msg) {
+  const field = $(id).closest('.field');
+  let el = field.querySelector('.amt-error');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'amt-error'; el.id = id + '-error'; el.setAttribute('role', 'alert');
+    field.appendChild(el);
+    $(id).setAttribute('aria-describedby', el.id);
+    $(id).addEventListener('input', () => showAmountError(id, ''));
+  }
+  el.textContent = msg;
+  el.classList.toggle('hidden', !msg);
+  field.classList.toggle('bad', !!msg);
+}
+// The amount in a box, or null (after saying under the box what is wrong).
+function amountFrom(id) {
+  const r = readAmount($(id).value);
+  showAmountError(id, r.error || '');
+  if (r.error) { $(id).focus(); return null; }
+  return r.amount;
+}
+
 // ---------- a record form (used by Add and by the editor) ----------
 function makeForm(p) {
   const f = {
@@ -312,18 +346,18 @@ function makeForm(p) {
       setTime(p, goodTime(r.time) ? r.time : p === 'c-' ? nowTime() : '');
       $(p + 'item').value = r.item || '';
       $(p + 'amount').value = r.amount ? Number(r.amount).toFixed(2) : '';
+      showAmountError(p + 'amount', '');
       fillSelect($(p + 'pay'), payNames(), r.payment_method || '', true);
       fillSelect($(p + 'cat'), catNames(), r.category || '', true);
     },
     // Returns the record, or null (after saying what is missing).
     read() {
       const item = $(p + 'item').value.trim();
-      const amount = Math.round(parseFloat($(p + 'amount').value.replace(/,/g, '')) * 100) / 100;
       const date = $(p + 'date').value;
       const category = f.type === 'expense' ? $(p + 'cat').value : '';
       if (!date) { alert('Please choose the date.'); return null; }
       if (!item) { alert('Please type the item.'); $(p + 'item').focus(); return null; }
-      if (!(amount > 0)) { alert('Please type the amount.'); $(p + 'amount').focus(); return null; }
+      const amount = amountFrom(p + 'amount'); if (amount === null) return null;
       if (f.type === 'expense' && !category) { alert('Please choose the expense type.'); return null; }
       return { type: f.type, date, time: getTime(p), item, amount, payment_method: $(p + 'pay').value, category };
     }
@@ -371,7 +405,7 @@ setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 12
 
 // "Type it lazily": the AI reads one line and fills the form. Nothing is saved until Save.
 $('quick-go').onclick = async () => {
-  const text = $('quick').value.trim();
+  const text = $('quick').value.trim().replace(new RegExp('(\\d)[' + DOTS + '](?=\\d)', 'g'), '$1.');   // 60。90 -> 60.90
   if (!text) { $('quick').focus(); return; }
   const btn = $('quick-go');
   btn.disabled = true; btn.textContent = '…';
@@ -1189,6 +1223,7 @@ function openPreset(i) {
   $('pm-title').textContent = i === null ? 'New quick button' : 'Edit quick button';
   $('pm-label').value = q.label || '';
   $('pm-item').value = q.item && q.item !== q.label ? q.item : '';
+  showAmountError('pm-amount', '');
   $('pm-amount').value = q.amount ? Number(q.amount).toFixed(2) : '';
   fillSelect($('pm-pay'), payNames(), q.payment_method || '', true);
   fillSelect($('pm-cat'), catNames(), q.category || '', true);
@@ -1201,9 +1236,8 @@ $('pm-cancel').onclick = closePreset;
 $('pmodal').onclick = e => { if (e.target === $('pmodal')) closePreset(); };
 $('pm-save').onclick = async () => {
   const label = $('pm-label').value.trim();
-  const amount = Math.round(parseFloat($('pm-amount').value.replace(/,/g, '')) * 100) / 100;
   if (!label) { alert('Please type a button name.'); return; }
-  if (!(amount > 0)) { alert('Please type the amount.'); return; }
+  const amount = amountFrom('pm-amount'); if (amount === null) return;
   if (!$('pm-cat').value) { alert('Please choose the expense type.'); return; }
   const list = config.presets.slice();
   const old = editingPreset === null ? {} : list[editingPreset];
@@ -1237,6 +1271,7 @@ function openRec(i) {
   $('rm-title').textContent = i === null ? 'New recurring item' : 'Edit recurring item';
   setRecType(r.type === 'cash_in' ? 'cash_in' : 'expense');
   $('rm-item').value = r.item || '';
+  showAmountError('rm-amount', '');
   $('rm-amount').value = r.amount ? Number(r.amount).toFixed(2) : '';
   $('rm-day').value = r.day_of_month || '';
   fillSelect($('rm-pay'), payNames(), r.payment_method || '', true);
@@ -1253,10 +1288,9 @@ $('rmodal').onclick = e => { if (e.target === $('rmodal')) closeRec(); };
 $('rm-paused').onclick = () => $('rm-paused').classList.toggle('on');
 $('rm-save').onclick = async () => {
   const item = $('rm-item').value.trim();
-  const amount = Math.round(parseFloat($('rm-amount').value.replace(/,/g, '')) * 100) / 100;
   const day = parseInt($('rm-day').value, 10);
   if (!item) { alert('Please type the item.'); return; }
-  if (!(amount > 0)) { alert('Please type the amount.'); return; }
+  const amount = amountFrom('rm-amount'); if (amount === null) return;
   if (!(day >= 1 && day <= 31)) { alert('Please type a day of the month from 1 to 31.'); return; }
   if (recType === 'expense' && !$('rm-cat').value) { alert('Please choose the expense type.'); return; }
   const list = (config.recurring || []).slice();
